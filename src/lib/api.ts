@@ -4,6 +4,7 @@ const API_BASE_URL = (
 const PUBLIC_AUTH_PATHS = new Set([
   "/auth/register",
   "/auth/verify-email",
+  "/auth/resend-verification",
   "/auth/login",
   "/auth/forgot-password",
   "/auth/reset-password",

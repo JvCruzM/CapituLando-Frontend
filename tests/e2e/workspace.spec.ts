@@ -129,7 +129,9 @@ test("cadastro, confirmação, escrita, recuperação, metas, preferências e ba
   const backup = JSON.parse(Buffer.concat(chunks).toString());
   expect(backup.records.Story).toHaveLength(1);
   expect(backup.records.Chapter).toHaveLength(1);
-  expect(backup.workspace.goals.value[0].title).toBe("Meta persistida");
+  expect(backup.records.Goal).toEqual([
+    expect.objectContaining({ title: "Meta persistida" }),
+  ]);
   await page.screenshot({
     path: "test-results/workspace-dark.png",
     fullPage: true,
@@ -299,7 +301,9 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
     ).toBeVisible();
   }
   const backup = await (await request.get(`${api}/backup`, { headers })).json();
-  expect(backup.workspace.ideas.value[0].projectId).toBe(story.id);
+  expect(backup.records.Idea).toEqual([
+    expect.objectContaining({ story: { id: story.id } }),
+  ]);
   expect(backup.workspace.concepts.value).toHaveLength(1);
   expect(backup.workspace.events.value).toHaveLength(1);
   expect(backup.records.Character).toHaveLength(2);

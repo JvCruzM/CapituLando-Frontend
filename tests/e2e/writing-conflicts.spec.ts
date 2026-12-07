@@ -11,6 +11,7 @@ async function setup(
   page: Page,
   withLocal = true,
   chapterContent = "<p>Capítulo já salvo</p>",
+  chapterDeleted = false,
 ) {
   const user = {
     id: "mock-writer",
@@ -50,11 +51,13 @@ async function setup(
     );
   documents.writing = {
     revision: 4,
-    value: {
-      ...initial,
-      chapterRevision: 1,
-      content: "<p>Recuperação remota</p>",
-    },
+    value: chapterDeleted
+      ? { ...initial, chapterId: null, type: "draft" }
+      : {
+          ...initial,
+          chapterRevision: 1,
+          content: "<p>Recuperação remota</p>",
+        },
   };
   let writes = 0,
     saves = 0;
@@ -113,7 +116,8 @@ async function setup(
           progressPercentage: 0,
         },
       ];
-    else if (path === "/stories/book/chapters") body = [chapter];
+    else if (path === "/stories/book/chapters")
+      body = chapterDeleted ? [] : [chapter];
     else if (path === "/stories/book/chapters/chapter") {
       if (request.method() === "PUT") {
         saves++;
@@ -152,6 +156,27 @@ async function setup(
     },
   };
 }
+
+test("a cópia local de um capítulo excluído volta como rascunho", async ({
+  page,
+}) => {
+  const server = await setup(page, true, undefined, true);
+  await expect(page.locator("[contenteditable]")).toHaveText(
+    "Minha recuperação",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Recuperação alterada em outra sessão" }),
+  ).toHaveCount(0);
+  await expect
+    .poll(() => server.documents.writing.value)
+    .toMatchObject({
+      type: "draft",
+      content: "<p>Minha recuperação</p>",
+    });
+  await expect.poll(() => server.writes).toBeGreaterThan(0);
+  expect(server.documents.writing.value).not.toHaveProperty("chapterId");
+});
+
 for (const choice of [
   "Manter meu texto",
   "Usar recuperação da outra sessão",

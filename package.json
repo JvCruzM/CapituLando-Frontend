@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "playwright test"
+    "test": "playwright test",
+    "test:email": "playwright test --config playwright.email.config.ts"
   },
   "dependencies": {
     "dompurify": "^3.4.17",

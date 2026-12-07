@@ -3,6 +3,36 @@ const token = "email-fixture-token-1234567890";
 test.beforeEach(async ({ request }) => {
   await request.get("http://127.0.0.1:4327/_test/reset");
 });
+
+test("login e confirmação web oferecem reenvio público pelo Spring", async ({
+  page,
+  request,
+}) => {
+  const message =
+    "Se houver uma conta aguardando confirmação, você receberá um novo e-mail.";
+  await page.route(
+    "http://127.0.0.1:4328/auth/resend-verification",
+    async (route) => {
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postDataJSON()).toEqual({
+        email: "writer@example.com",
+      });
+      expect(route.request().headers().authorization).toBeUndefined();
+      await route.fulfill({ status: 202, json: { message } });
+    },
+  );
+  await page.goto("/login");
+  await expect(
+    page.getByRole("link", { name: "Reenviar confirmação" }),
+  ).toHaveAttribute("href", "/reenviar-confirmacao");
+  await page.goto("/confirmar-email");
+  await page.getByRole("link", { name: "Reenviar confirmação" }).click();
+  await page.getByLabel("E-mail", { exact: true }).fill("writer@example.com");
+  await page.getByRole("button", { name: "Reenviar confirmação" }).click();
+  await expect(page.getByRole("status")).toHaveText(message);
+  const mobileCalls = await request.get("http://127.0.0.1:4327/_test/calls");
+  expect(await mobileCalls.json()).toEqual([]);
+});
 test("link mobile confirma pela API Express sem usar Spring e orienta voltar manualmente ao Expo Go", async ({
   page,
   request,

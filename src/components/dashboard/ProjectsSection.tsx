@@ -70,7 +70,12 @@ export function ProjectsSection() {
     e: React.MouseEvent,
   ) => {
     e.stopPropagation();
-    if (!confirm("Excluir este capítulo?")) return;
+    if (
+      !confirm(
+        "Excluir este capítulo? Os eventos vinculados serão mantidos na timeline sem o vínculo com o capítulo.",
+      )
+    )
+      return;
     try {
       await deleteChapter(projectId, item.id);
       await refresh();

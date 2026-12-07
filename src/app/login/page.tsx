@@ -139,7 +139,13 @@ export default function LoginPage() {
                   </button>
                 </div>
               </div>
-              <div className="mb-6 text-right">
+              <div className="mb-6 flex flex-wrap justify-between gap-2">
+                <Link
+                  href="/reenviar-confirmacao"
+                  className="text-sm text-[#4b1d3f] dark:text-pink-200 hover:underline"
+                >
+                  Reenviar confirmação
+                </Link>
                 <Link
                   href="/recuperar-senha"
                   className="text-sm text-[#4b1d3f] dark:text-pink-200 hover:underline"

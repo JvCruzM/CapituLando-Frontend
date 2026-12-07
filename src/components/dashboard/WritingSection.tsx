@@ -88,30 +88,6 @@ export function WritingSpace() {
   );
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [apiError, setApiError] = useState("");
-
-  useEffect(() => {
-    loadWritingProjects()
-      .then((loadedProjects) => {
-        setProjects(loadedProjects);
-        if (!recovered.projectId && loadedProjects[0])
-          setSelectedProjectId(loadedProjects[0].id);
-        if (
-          recovered.projectId &&
-          !loadedProjects.some((project) => project.id === recovered.projectId)
-        )
-          setApiError(
-            "O livro da recuperação não está disponível. Escolha um livro para salvar o texto recuperado.",
-          );
-      })
-      .catch((error: unknown) =>
-        setApiError(
-          error instanceof Error
-            ? error.message
-            : "Não foi possível carregar seus projetos.",
-        ),
-      )
-      .finally(() => setLoadingProjects(false));
-  }, [recovered.projectId]);
   const [exportType, setExportType] = useState<"chapter" | "draft">(
     recovered.type || "chapter",
   );
@@ -121,6 +97,41 @@ export function WritingSpace() {
   const [editingRevision, setEditingRevision] = useState<number | undefined>(
     recovered.chapterRevision,
   );
+
+  useEffect(() => {
+    loadWritingProjects()
+      .then((loadedProjects) => {
+        setProjects(loadedProjects);
+        const recoveredProject = loadedProjects.find(
+          (project) => project.id === recovered.projectId,
+        );
+        if (!recovered.projectId && loadedProjects[0])
+          setSelectedProjectId(loadedProjects[0].id);
+        if (recovered.projectId && !recoveredProject)
+          setApiError(
+            "O livro da recuperação não está disponível. Escolha um livro para salvar o texto recuperado.",
+          );
+        if (
+          recovered.chapterId &&
+          recoveredProject &&
+          ![...recoveredProject.chapters, ...recoveredProject.drafts].some(
+            (item) => item.id === recovered.chapterId,
+          )
+        ) {
+          setEditingItemId(null);
+          setEditingRevision(undefined);
+          setExportType("draft");
+        }
+      })
+      .catch((error: unknown) =>
+        setApiError(
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar seus projetos.",
+        ),
+      )
+      .finally(() => setLoadingProjects(false));
+  }, [recovered.projectId, recovered.chapterId]);
   const [chapterConflict, setChapterConflict] = useState(false);
 
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
@@ -176,21 +187,28 @@ export function WritingSpace() {
   ]);
   const recoveryChecked = useRef(false);
   useEffect(() => {
-    if (recoveryChecked.current) return;
+    if (recoveryChecked.current || loadingProjects) return;
     recoveryChecked.current = true;
     if (
       recovered.content &&
       remoteRecovery.content &&
       (recovered.content !== remoteRecovery.content ||
         recovered.title !== remoteRecovery.title ||
-        recovered.chapterId !== remoteRecovery.chapterId ||
+        (editingItemId || null) !== (remoteRecovery.chapterId || null) ||
         recovered.projectId !== remoteRecovery.projectId)
     )
       workspaceConflict.mark();
-  }, [recovered, remoteRecovery, workspaceConflict]);
+  }, [
+    recovered,
+    remoteRecovery,
+    workspaceConflict,
+    loadingProjects,
+    editingItemId,
+  ]);
   useEffect(() => {
     if (
       isSaved ||
+      loadingProjects ||
       !selectedProjectId ||
       chapterConflict ||
       workspaceConflict.active ||
@@ -218,6 +236,7 @@ export function WritingSpace() {
     editingRevision,
     exportType,
     isSaved,
+    loadingProjects,
     chapterConflict,
     workspaceConflict.active,
     resolvingRecovery,
@@ -391,6 +410,20 @@ export function WritingSpace() {
       setTimeout(() => setSuccess(false), 3000);
     } catch (error) {
       setChapterConflict(error instanceof ApiError && error.status === 409);
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        editingItemId &&
+        !asNewDraft
+      ) {
+        setEditingItemId(null);
+        setEditingRevision(undefined);
+        setExportType("draft");
+        setApiError(
+          "O capítulo não está mais disponível. Seu texto foi preservado e pode ser salvo como rascunho.",
+        );
+        return;
+      }
       setApiError(
         error instanceof Error
           ? error.message

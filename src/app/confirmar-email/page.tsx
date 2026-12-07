@@ -80,12 +80,12 @@ function ConfirmarEmailForm() {
             </button>
           </form>
         )}
-        <div className="mt-6 text-center">
+        <div className="mt-6 space-y-3 text-center">
           {source === "mobile" ? (
             <p className="text-sm text-stone-600 dark:text-stone-300">
               {mensagem
                 ? "Você já pode fechar esta aba e voltar ao Expo Go para entrar na sua conta."
-                : "Confirme seu e-mail aqui no navegador. Depois, volte ao Expo Go."}
+                : "Confirme seu e-mail aqui no navegador. Se precisar de outro link, solicite o reenvio no Expo Go."}
             </p>
           ) : (
             <Link
@@ -93,6 +93,14 @@ function ConfirmarEmailForm() {
               className="font-semibold text-[#4b1d3f] dark:text-pink-200 hover:underline"
             >
               Ir para o login
+            </Link>
+          )}
+          {!mensagem && source !== "mobile" && (
+            <Link
+              href="/reenviar-confirmacao"
+              className="block text-sm font-semibold text-[#4b1d3f] dark:text-pink-200 hover:underline"
+            >
+              Reenviar confirmação
             </Link>
           )}
         </div>
