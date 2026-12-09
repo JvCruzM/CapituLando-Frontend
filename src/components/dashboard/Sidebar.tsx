@@ -56,7 +56,7 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
     { id: "painel", label: "Painel Principal", icon: LayoutDashboard },
     { id: "projetos", label: "Projetos / Livros", icon: BookOpen },
     { id: "personagens", label: "Personagens", icon: Users },
-    { id: "timeline", label: "Timeline / Idade", icon: Calendar },
+    { id: "timeline", label: "Timeline / Cronologia", icon: Calendar },
     { id: "universo", label: "Universo / Mundo", icon: Globe },
     { id: "escrita", label: "Espaço de Escrita", icon: Feather },
     { id: "metas", label: "Metas & Desafios", icon: Target },

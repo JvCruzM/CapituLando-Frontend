@@ -281,7 +281,7 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
     page.getByText("Dados sincronizados", { exact: true }),
   ).toHaveText("Dados sincronizados");
   await page
-    .getByRole("button", { name: "Timeline / Idade", exact: true })
+    .getByRole("button", { name: "Timeline / Cronologia", exact: true })
     .click();
   await expect(page.locator("main select").first()).toHaveValue(story.id);
   await page.getByRole("button", { name: "Novo Evento", exact: true }).click();
@@ -404,7 +404,7 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
   for (const [section, text] of [
     ["Bloco de Ideias", "Uma ideia persistida"],
     ["Universo / Mundo", "Cidade persistida"],
-    ["Timeline / Idade", "Evento persistido"],
+    ["Timeline / Cronologia", "Evento persistido"],
     ["Personagens", "Amigas"],
   ]) {
     await page.getByRole("button", { name: section, exact: true }).click();
@@ -1353,7 +1353,7 @@ test("recuperação antiga e opções de seleção seguem o tema", async ({
       "Painel Principal",
       "Projetos / Livros",
       "Personagens",
-      "Timeline / Idade",
+      "Timeline / Cronologia",
       "Universo / Mundo",
       "Espaço de Escrita",
       "Metas & Desafios",
@@ -1796,7 +1796,7 @@ test("enciclopédia do mundo integra cadastros, vínculos, timeline, backup e is
     Descrição: "A magia nasce da memória das árvores.",
   });
   await page
-    .getByRole("button", { name: "Timeline / Idade", exact: true })
+    .getByRole("button", { name: "Timeline / Cronologia", exact: true })
     .click();
   await page.locator("main select").first().selectOption(story.id);
   await page
