@@ -199,85 +199,87 @@ export function TimelineSection() {
       ) : (
         <>
           {/* LINHA DO TEMPO */}
-          <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-[#4b1d3f]/30 dark:before:bg-[#382b47]">
-            {projectEvents.map((event) => (
-              <div key={event.id} className="relative group">
-                {/* Ponto indicador na linha */}
-                <div className="absolute -left-[21px] top-5 w-3.5 h-3.5 rounded-full bg-[#4b1d3f] dark:bg-pink-400 border-2 border-[#fcf8f2] dark:border-[#120e17] shadow-xs group-hover:scale-125 transition-transform" />
-
-                <div className="bg-[#fcf8f2] dark:bg-[#1a1321] border border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-5 shadow-xs space-y-3 transition-colors duration-300">
-                  <div className="flex justify-between items-start gap-4">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider bg-[#f3ccde]/60 dark:bg-[#2a2035] text-[#4b1d3f] dark:text-pink-300 px-2.5 py-0.5 rounded-md inline-block mb-1.5 border border-[#4b1d3f]/15 dark:border-[#382b47]">
-                        {event.yearOrDate}
-                      </span>
-                      <h3 className="text-base font-bold font-serif text-stone-900 dark:text-stone-100">
-                        {event.title}
-                      </h3>
+          {projectEvents.length > 0 && (
+            <ol
+              className="timeline-list"
+              role="list"
+              aria-label="Cronologia livre"
+            >
+              {projectEvents.map((event) => (
+                <li key={event.id} className="timeline-entry">
+                  <div className="bg-[#fcf8f2] dark:bg-[#1a1321] border border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-5 shadow-xs space-y-3 transition-colors duration-300">
+                    <div className="flex justify-between items-start gap-4">
+                      <div>
+                        <span className="timeline-date">
+                          {event.yearOrDate}
+                        </span>
+                        <h3 className="text-base font-bold font-serif text-stone-900 dark:text-stone-100">
+                          {event.title}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => handleOpenModal(event)}
+                          className="p-1.5 text-stone-600 dark:text-stone-400 hover:text-[#4b1d3f] dark:hover:text-pink-300 rounded-lg transition-colors"
+                          title="Editar Evento"
+                        >
+                          <Edit2 size={15} />
+                        </button>
+                        <button
+                          onClick={() =>
+                            confirm(
+                              "Tem a certeza de que deseja excluir este evento?",
+                            ) &&
+                            setEvents((prev) =>
+                              prev.filter((i) => i.id !== event.id),
+                            )
+                          }
+                          className="p-1.5 text-red-600 dark:text-red-300 hover:text-red-700 dark:hover:text-red-200 rounded-lg transition-colors"
+                          title="Excluir Evento"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => handleOpenModal(event)}
-                        className="p-1.5 text-stone-600 dark:text-stone-400 hover:text-[#4b1d3f] dark:hover:text-pink-300 rounded-lg transition-colors"
-                        title="Editar Evento"
-                      >
-                        <Edit2 size={15} />
-                      </button>
-                      <button
-                        onClick={() =>
-                          confirm(
-                            "Tem a certeza de que deseja excluir este evento?",
-                          ) &&
-                          setEvents((prev) =>
-                            prev.filter((i) => i.id !== event.id),
-                          )
-                        }
-                        className="p-1.5 text-red-600 dark:text-red-300 hover:text-red-700 dark:hover:text-red-200 rounded-lg transition-colors"
-                        title="Excluir Evento"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  </div>
 
-                  {event.location && (
-                    <p className="text-xs">
-                      <strong>Local</strong> {event.location}
+                    {event.location && (
+                      <p className="text-xs">
+                        <strong>Local</strong> {event.location}
+                      </p>
+                    )}
+                    {event.characters && (
+                      <div className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
+                        <User
+                          size={14}
+                          className="text-[#4b1d3f] dark:text-pink-300 shrink-0"
+                        />
+                        <span>
+                          <strong>Personagens:</strong> {event.characters}
+                        </span>
+                      </div>
+                    )}
+
+                    <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed pt-2 border-t border-stone-200 dark:border-[#382b47] whitespace-pre-wrap font-serif">
+                      {event.description}
                     </p>
-                  )}
-                  {event.characters && (
-                    <div className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
-                      <User
-                        size={14}
-                        className="text-[#4b1d3f] dark:text-pink-300 shrink-0"
-                      />
-                      <span>
-                        <strong>Personagens:</strong> {event.characters}
-                      </span>
-                    </div>
-                  )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
 
-                  <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed pt-2 border-t border-stone-200 dark:border-[#382b47] whitespace-pre-wrap font-serif">
-                    {event.description}
-                  </p>
-                </div>
-              </div>
-            ))}
-
-            {projectEvents.length === 0 && (
-              <div className="bg-[#fcf8f2] dark:bg-[#1a1321] border border-dashed border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-10 text-center text-stone-600 dark:text-stone-400 space-y-2">
-                <Clock
-                  size={32}
-                  className="mx-auto text-stone-400 dark:text-stone-600"
-                />
-                <p className="text-xs font-semibold">
-                  Nenhum evento registrado ainda para &ldquo;
-                  {selectedProject?.title}&rdquo;.
-                </p>
-              </div>
-            )}
-          </div>
-
+          {projectEvents.length === 0 && (
+            <div className="bg-[#fcf8f2] dark:bg-[#1a1321] border border-dashed border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-10 text-center text-stone-600 dark:text-stone-400 space-y-2">
+              <Clock
+                size={32}
+                className="mx-auto text-stone-400 dark:text-stone-600"
+              />
+              <p className="text-xs font-semibold">
+                Nenhum evento registrado ainda para &ldquo;
+                {selectedProject?.title}&rdquo;.
+              </p>
+            </div>
+          )}
           {/* MODAL */}
           {isModalOpen && (
             <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">

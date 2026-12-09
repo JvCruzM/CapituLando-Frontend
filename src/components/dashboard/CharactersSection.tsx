@@ -68,7 +68,7 @@ interface Character {
   background: string;
   likes: string[];
   dislikes: string[];
-  drinks: string[];
+  drinks: string;
   motto: string;
   shortNote: string;
 }
@@ -132,7 +132,7 @@ const toCharacter = (record: CharacterRecord): Character => ({
   background: record.background || "",
   likes: splitValues(record.likes),
   dislikes: splitValues(record.dislikes),
-  drinks: splitValues(record.drinks),
+  drinks: record.drinks || "",
   motto: record.motto || "",
   shortNote: record.notes || "",
 });
@@ -244,7 +244,6 @@ export function CharactersSection() {
     background: "",
     likes: "",
     dislikes: "",
-    drinks: "",
     motto: "",
     shortNote: "",
   };
@@ -285,7 +284,6 @@ export function CharactersSection() {
         appearance: char.appearance ? char.appearance.join(", ") : "",
         likes: char.likes ? char.likes.join(", ") : "",
         dislikes: char.dislikes ? char.dislikes.join(", ") : "",
-        drinks: char.drinks ? char.drinks.join(", ") : "",
         imageUrl: char.imageUrl || "",
         imageFit: char.imageFit || "cover",
         imagePosition: char.imagePosition || "center",
@@ -338,7 +336,9 @@ export function CharactersSection() {
       background: formData.background.trim(),
       likes: splitArr(formData.likes).join(", "),
       dislikes: splitArr(formData.dislikes).join(", "),
-      drinks: splitArr(formData.drinks).join(", "),
+      drinks:
+        characters.find((character) => character.id === editingId)?.drinks ??
+        "",
       motto: formData.motto,
       notes: formData.shortNote,
     };
@@ -370,7 +370,7 @@ export function CharactersSection() {
         background: input.background,
         likes: splitValues(input.likes),
         dislikes: splitValues(input.dislikes),
-        drinks: splitValues(input.drinks),
+        drinks: input.drinks,
         motto: input.motto,
         shortNote: input.notes,
       };
@@ -730,12 +730,12 @@ export function CharactersSection() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid gap-2 text-xs leading-relaxed sm:grid-cols-2">
                     <div className="bg-white/80 dark:bg-[#221a2b] p-2.5 rounded-2xl border border-stone-200/80 dark:border-[#382b47]">
                       <h4 className="font-bold text-[10px] text-[#4b1d3f] dark:text-pink-300 uppercase tracking-wider mb-0.5">
                         APARÊNCIA
                       </h4>
-                      <p className="text-stone-700 dark:text-stone-300 line-clamp-2">
+                      <p className="text-stone-700 [overflow-wrap:anywhere] dark:text-stone-300">
                         {char.appearance.join(", ") || "-"}
                       </p>
                     </div>
@@ -744,7 +744,7 @@ export function CharactersSection() {
                         <strong className="text-[10px] text-[#4b1d3f] dark:text-pink-300">
                           Gosta:
                         </strong>{" "}
-                        <span className="text-stone-700 dark:text-stone-300 truncate block">
+                        <span className="block text-stone-700 [overflow-wrap:anywhere] dark:text-stone-300">
                           {char.likes.join(", ") || "-"}
                         </span>
                       </div>
@@ -752,7 +752,7 @@ export function CharactersSection() {
                         <strong className="text-[10px] text-red-600 dark:text-red-400">
                           Não Gosta:
                         </strong>{" "}
-                        <span className="text-stone-700 dark:text-stone-300 truncate block">
+                        <span className="block text-stone-700 [overflow-wrap:anywhere] dark:text-stone-300">
                           {char.dislikes.join(", ") || "-"}
                         </span>
                       </div>
@@ -768,9 +768,9 @@ export function CharactersSection() {
                 </div>
 
                 {char.motto && (
-                  <div className="p-2 bg-white/70 dark:bg-[#221a2b] rounded-2xl border border-stone-200/80 dark:border-[#382b47] text-center text-[11px] font-serif italic text-stone-800 dark:text-stone-200 truncate">
+                  <blockquote className="whitespace-pre-wrap rounded-2xl border border-stone-200/80 bg-white/70 p-3 text-center font-serif text-xs italic leading-relaxed text-stone-800 [overflow-wrap:anywhere] dark:border-[#382b47] dark:bg-[#221a2b] dark:text-stone-200">
                     &ldquo;{char.motto}&rdquo;
-                  </div>
+                  </blockquote>
                 )}
                 {narrativeFields.map(
                   ({ key, label }) =>
@@ -784,11 +784,6 @@ export function CharactersSection() {
                         {char[key]}
                       </p>
                     ),
-                )}
-                {char.drinks.length > 0 && (
-                  <p className="break-words text-xs">
-                    <strong>Bebidas</strong> {char.drinks.join(", ")}
-                  </p>
                 )}
                 <button
                   type="button"
@@ -835,92 +830,73 @@ export function CharactersSection() {
               const c2 = currentChars.find((c) => c.id === rel.character2Id);
               if (!c1 || !c2) return null;
               return (
-                <div
+                <article
                   key={rel.id}
-                  className="bg-[#fcf8f2] dark:bg-[#1a1321] border-2 border-[#4b1d3f]/15 dark:border-[#382b47] rounded-2xl p-3 space-y-2 relative shadow-xs"
+                  className="space-y-4 rounded-2xl border-2 border-[#4b1d3f]/15 bg-[#fcf8f2] p-4 shadow-xs dark:border-[#382b47] dark:bg-[#1a1321]"
                 >
-                  <div className="absolute top-2 right-2 flex gap-1 z-10">
-                    <button
-                      aria-label={`Editar relacionamento ${rel.type}`}
-                      onClick={() => handleOpenRelModal(rel)}
-                      className="p-1 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      aria-label={`Excluir relacionamento ${rel.type}`}
-                      onClick={() => handleDeleteRel(rel)}
-                      className="p-1 text-red-600 dark:text-red-300 hover:text-red-700 dark:hover:text-red-200"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs gap-2 px-1">
-                    <div className="flex items-center gap-2 max-w-[110px]">
-                      <div className="relative w-12 aspect-[3/4] rounded-xs overflow-hidden bg-stone-100 dark:bg-[#1a1321] border border-stone-200 dark:border-[#382b47] shrink-0 shadow-xs">
-                        {c1.imageUrl ? (
-                          <Image
-                            src={c1.imageUrl}
-                            alt={c1.name}
-                            fill
-                            sizes="48px"
-                            unoptimized
-                            style={{
-                              objectFit: c1.imageFit || "cover",
-                              objectPosition: c1.imagePosition || "center",
-                            }}
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[8px] text-stone-600 dark:text-stone-400">
-                            -
-                          </div>
-                        )}
-                      </div>
-                      <span className="font-bold truncate text-[11px]">
-                        {c1.name}
+                  <div className="flex items-start justify-between gap-3 border-b border-[#4b1d3f]/15 pb-3 dark:border-[#382b47]">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="rounded-md bg-[#4b1d3f] px-2.5 py-1 text-xs font-bold text-white [overflow-wrap:anywhere] dark:bg-pink-800">
+                        {rel.type}
+                      </span>
+                      <span className="whitespace-nowrap text-xs text-stone-600 dark:text-stone-300">
+                        Nível {rel.level}/10
                       </span>
                     </div>
-
-                    <span className="px-2.5 py-0.5 bg-[#4b1d3f] dark:bg-pink-800 text-white rounded-md text-[10px] font-bold shrink-0">
-                      {rel.type}
-                    </span>
-
-                    <div className="flex items-center gap-2 max-w-[110px] flex-row-reverse text-right">
-                      <div className="relative w-12 aspect-[3/4] rounded-xs overflow-hidden bg-stone-100 dark:bg-[#1a1321] border border-stone-200 dark:border-[#382b47] shrink-0 shadow-xs">
-                        {c2.imageUrl ? (
-                          <Image
-                            src={c2.imageUrl}
-                            alt={c2.name}
-                            fill
-                            sizes="48px"
-                            unoptimized
-                            style={{
-                              objectFit: c2.imageFit || "cover",
-                              objectPosition: c2.imagePosition || "center",
-                            }}
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[8px] text-stone-600 dark:text-stone-400">
-                            -
-                          </div>
-                        )}
-                      </div>
-                      <span className="font-bold truncate text-[11px]">
-                        {c2.name}
-                      </span>
+                    <div className="flex shrink-0 gap-1.5">
+                      <button
+                        aria-label={`Editar relacionamento ${rel.type}`}
+                        onClick={() => handleOpenRelModal(rel)}
+                        className="rounded-lg border border-[#4b1d3f]/15 p-2 text-stone-600 hover:bg-[#f3ccde]/40 dark:border-[#382b47] dark:text-stone-300 dark:hover:bg-[#24172d]"
+                      >
+                        <Edit2 size={15} />
+                      </button>
+                      <button
+                        aria-label={`Excluir relacionamento ${rel.type}`}
+                        onClick={() => handleDeleteRel(rel)}
+                        className="rounded-lg border border-[#4b1d3f]/15 p-2 text-red-600 hover:bg-red-50 dark:border-[#382b47] dark:text-red-300 dark:hover:bg-red-950"
+                      >
+                        <Trash2 size={15} />
+                      </button>
                     </div>
                   </div>
 
-                  <p className="text-center text-xs text-stone-600 dark:text-stone-300">
-                    Nível {rel.level}/10
-                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {[c1, c2].map((character) => (
+                      <div
+                        key={character.id}
+                        className="min-w-0 space-y-2 text-center"
+                      >
+                        <div className="relative mx-auto grid aspect-[3/4] w-full max-w-28 place-items-center overflow-hidden rounded-xl border border-stone-200 bg-stone-100 text-stone-600 dark:border-[#382b47] dark:bg-[#221a2b] dark:text-stone-400">
+                          {character.imageUrl ? (
+                            <Image
+                              src={character.imageUrl}
+                              alt={character.name}
+                              fill
+                              sizes="112px"
+                              unoptimized
+                              style={{
+                                objectFit: character.imageFit || "cover",
+                                objectPosition:
+                                  character.imagePosition || "center",
+                              }}
+                            />
+                          ) : (
+                            <Users size={25} aria-hidden="true" />
+                          )}
+                        </div>
+                        <p className="text-xs font-bold [overflow-wrap:anywhere]">
+                          {character.name}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
                   {rel.description && (
                     <p className="text-[11px] text-stone-700 dark:text-stone-300 bg-white/80 dark:bg-[#221a2b] p-2 rounded-xl border border-stone-200 dark:border-[#382b47]">
                       {rel.description}
                     </p>
                   )}
-                </div>
+                </article>
               );
             })}
           </div>
@@ -1158,25 +1134,17 @@ export function CharactersSection() {
                 </label>
               ))}
               <label className="block space-y-1 font-semibold">
-                Bebidas
-                <input
-                  value={formData.drinks}
+                Notas do personagem
+                <textarea
+                  placeholder="Anote detalhes importantes sobre o personagem"
+                  rows={3}
+                  value={formData.shortNote}
                   onChange={(e) =>
-                    setFormData({ ...formData, drinks: e.target.value })
+                    setFormData({ ...formData, shortNote: e.target.value })
                   }
-                  placeholder="Separe por vírgulas"
-                  className="w-full rounded-xl border border-stone-300 bg-white p-2.5 font-normal dark:border-[#382b47] dark:bg-[#221a2b]"
+                  className="w-full rounded-xl border border-stone-300 bg-white p-2.5 font-normal text-stone-900 dark:border-[#382b47] dark:bg-[#221a2b] dark:text-stone-100"
                 />
               </label>
-              <textarea
-                placeholder="Nota Rápida"
-                rows={2}
-                value={formData.shortNote}
-                onChange={(e) =>
-                  setFormData({ ...formData, shortNote: e.target.value })
-                }
-                className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-900 dark:text-stone-100"
-              />
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#4b1d3f]/20 dark:border-[#382b47]">
                 <button

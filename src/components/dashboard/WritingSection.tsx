@@ -36,7 +36,6 @@ import {
   Check,
   Type,
   Clock,
-  Ruler,
   FileText,
   Sliders,
   Send,
@@ -815,6 +814,8 @@ export function WritingSpace({
     : isSaved
       ? "Salvo"
       : "Alterações pendentes";
+  const typographyOption =
+    "rounded-xl border border-[#4b1d3f]/20 bg-white px-3 py-2 text-xs font-semibold text-stone-800 hover:bg-[#f3ccde]/40 aria-pressed:border-[#4b1d3f] aria-pressed:bg-[#4b1d3f] aria-pressed:text-white dark:border-[#382b47] dark:bg-[#24172d] dark:text-stone-200 dark:hover:bg-[#302039] dark:aria-pressed:border-pink-800 dark:aria-pressed:bg-pink-800 dark:aria-pressed:text-white";
 
   return (
     <div
@@ -1226,6 +1227,8 @@ export function WritingSpace({
         >
           <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
+              aria-expanded={showSettings}
               onClick={() => setShowSettings(!showSettings)}
               className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
             >
@@ -1280,23 +1283,32 @@ export function WritingSpace({
 
         {/* PAINEL DE CONFIGURAÇÕES */}
         {showSettings && (
-          <div className="bg-[#FCF8F2] dark:bg-[#1a1120] border border-[#4b1d3f]/30 dark:border-[#2e1d3a] p-4 rounded-3xl shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 text-xs font-sans">
-            <div>
-              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+          <div className="grid gap-x-6 gap-y-4 rounded-3xl border border-[#4b1d3f]/20 bg-[#FCF8F2] p-4 font-sans text-xs shadow-sm sm:grid-cols-2 xl:grid-cols-[1.2fr_0.7fr_1fr] dark:border-[#2e1d3a] dark:bg-[#1a1120]">
+            <fieldset className="min-w-0">
+              <legend className="mb-2 font-bold text-stone-700 dark:text-stone-300">
                 Fonte
-              </label>
-              <div className="grid grid-cols-2 gap-1">
-                {(["serif", "sans", "mono", "georgia"] as const).map((f) => (
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["serif", "Serifada"],
+                    ["sans", "Sem serifa"],
+                    ["mono", "Monoespaçada"],
+                    ["georgia", "Georgia"],
+                  ] as const
+                ).map(([value, label]) => (
                   <button
-                    key={f}
-                    onClick={() => setFont(f)}
-                    className={`py-1.5 rounded-xl border capitalize text-center ${font === f ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200"}`}
+                    key={value}
+                    type="button"
+                    aria-pressed={font === value}
+                    onClick={() => setFont(value)}
+                    className={typographyOption}
                   >
-                    {f}
+                    {label}
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
             <div>
               <label
                 htmlFor="writingsection-field-1"
@@ -1311,38 +1323,33 @@ export function WritingSpace({
                 max="32"
                 value={fontSize}
                 onChange={(e) => setFontSize(Number(e.target.value))}
-                className="w-full accent-[#4b1d3f] cursor-pointer mt-2"
+                className="mt-2 w-full cursor-pointer accent-[#4b1d3f] dark:accent-pink-600"
               />
             </div>
-            <div>
-              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+            <fieldset className="min-w-0">
+              <legend className="mb-2 font-bold text-stone-700 dark:text-stone-300">
                 Espaçamento
-              </label>
-              <div className="flex gap-1">
-                {(["normal", "relaxed", "loose"] as const).map((lh) => (
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["normal", "Normal"],
+                    ["relaxed", "Confortável"],
+                    ["loose", "Amplo"],
+                  ] as const
+                ).map(([value, label]) => (
                   <button
-                    key={lh}
-                    onClick={() => setLineHeight(lh)}
-                    className={`flex-1 py-1.5 rounded-xl border capitalize ${lineHeight === lh ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200"}`}
+                    key={value}
+                    type="button"
+                    aria-pressed={lineHeight === value}
+                    onClick={() => setLineHeight(value)}
+                    className={typographyOption}
                   >
-                    {lh}
+                    {label}
                   </button>
                 ))}
               </div>
-            </div>
-            <div className="flex flex-col justify-end">
-              <button
-                onClick={() => {
-                  setFont("georgia");
-                  setFontSize(16);
-                  setLineHeight("relaxed");
-                  setIndent(true);
-                }}
-                className="w-full py-2 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800 rounded-xl font-bold flex items-center justify-center gap-1.5"
-              >
-                <Ruler size={14} /> Padrão ABNT
-              </button>
-            </div>
+            </fieldset>
           </div>
         )}
 

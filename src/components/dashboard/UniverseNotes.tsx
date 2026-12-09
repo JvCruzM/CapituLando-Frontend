@@ -52,7 +52,7 @@ export function UniverseNotes({
   const initialForm = {
     title: "",
     category: "Local" as UniverseConcept["category"],
-    region: "Geral",
+    region: "",
     description: "",
     notes: "",
     imageUrl: "",
@@ -110,14 +110,16 @@ export function UniverseNotes({
       alert("Crie e selecione um livro primeiro.");
       return;
     }
+    const { region, ...details } = formData;
     const item: UniverseConcept = {
       id: editingId || crypto.randomUUID(),
       projectId: selectedProjectId,
-      ...formData,
+      ...details,
+      ...(details.category === "Local" && { region: region.trim() }),
     };
     setConcepts((prev) =>
       editingId
-        ? prev.map((c) => (c.id === editingId ? item : c))
+        ? prev.map((c) => (c.id === editingId ? { ...c, ...item } : c))
         : [item, ...prev],
     );
     setIsModalOpen(false);
@@ -215,7 +217,7 @@ export function UniverseNotes({
                     </button>
                   </div>
                 </div>
-                {item.region && (
+                {item.category === "Local" && item.region && (
                   <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#4b1d3f] dark:text-pink-300 bg-[#f3ccde]/40 dark:bg-[#221a2b] px-2 py-0.5 rounded">
                     Região: {item.region}
                   </span>
@@ -282,7 +284,7 @@ export function UniverseNotes({
                   </button>
                 )}
               </div>
-              {viewingConcept.region && (
+              {viewingConcept.category === "Local" && viewingConcept.region && (
                 <p className="text-xs text-stone-600 dark:text-stone-400 font-semibold">
                   <strong>Região:</strong> {viewingConcept.region}
                 </p>
@@ -338,7 +340,9 @@ export function UniverseNotes({
                   className="w-full p-2.5 bg-white dark:bg-[#221a2b] border rounded-xl text-stone-800 dark:text-stone-100"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div
+                className={`grid gap-3 ${formData.category === "Local" ? "sm:grid-cols-2" : ""}`}
+              >
                 <div>
                   <label
                     htmlFor="universesection-field-2"
@@ -363,23 +367,19 @@ export function UniverseNotes({
                     <option value="Organização">Organização</option>
                   </select>
                 </div>
-                <div>
-                  <label
-                    htmlFor="universesection-field-3"
-                    className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
-                  >
+                {formData.category === "Local" && (
+                  <label className="block space-y-1 font-bold text-stone-700 dark:text-stone-300">
                     Região
+                    <input
+                      type="text"
+                      value={formData.region}
+                      onChange={(e) =>
+                        setFormData({ ...formData, region: e.target.value })
+                      }
+                      className="w-full rounded-xl border bg-white p-2.5 font-normal text-stone-800 dark:bg-[#221a2b] dark:text-stone-100"
+                    />
                   </label>
-                  <input
-                    id="universesection-field-3"
-                    type="text"
-                    value={formData.region}
-                    onChange={(e) =>
-                      setFormData({ ...formData, region: e.target.value })
-                    }
-                    className="w-full p-2.5 bg-white dark:bg-[#221a2b] border rounded-xl text-stone-800 dark:text-stone-100"
-                  />
-                </div>
+                )}
               </div>
               <ImageField
                 label="URL da Imagem"

@@ -2,6 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .timeline-list {
+    @apply relative space-y-5 pl-6 before:absolute before:bottom-5 before:left-2 before:top-5 before:w-px before:bg-[#4b1d3f]/30 dark:before:bg-[#382b47];
+  }
+
+  .timeline-entry {
+    @apply relative before:absolute before:-left-[22px] before:top-5 before:size-3.5 before:rounded-full before:border-2 before:border-[#fcf8f2] before:bg-[#4b1d3f] dark:before:border-[#120e17] dark:before:bg-pink-400;
+  }
+
+  .timeline-date {
+    @apply mb-1.5 inline-block rounded-md border border-[#4b1d3f]/15 bg-[#f3ccde]/60 px-2.5 py-0.5 text-xs font-bold text-[#4b1d3f] dark:border-[#382b47] dark:bg-[#2a2035] dark:text-pink-300;
+  }
+}
+
 :root {
   color-scheme: light;
   --page-bg: #fcf8f2;

@@ -263,6 +263,17 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
   await page
     .getByRole("button", { name: "Nova anotação", exact: true })
     .click();
+  const noteCategory = page.getByLabel("Categoria", { exact: true });
+  const region = page.getByLabel("Região", { exact: true });
+  await expect(region).toBeVisible();
+  await noteCategory.selectOption("Regra de Magia");
+  await expect(region).toHaveCount(0);
+  await noteCategory.selectOption("Organização");
+  await expect(region).toHaveCount(0);
+  await noteCategory.selectOption("Lore / História");
+  await expect(region).toHaveCount(0);
+  await noteCategory.selectOption("Local");
+  await region.fill("Porto antigo");
   await page.getByLabel("Nome", { exact: true }).fill("Cidade persistida");
   await page.locator("form textarea").fill("A cidade da história");
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
@@ -305,20 +316,45 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
   ).toHaveText("Dados sincronizados");
   await page.getByRole("button", { name: "Personagens", exact: true }).click();
   await expect(page.locator("main select").first()).toHaveValue(story.id);
+  const likes =
+    "Mapas antigos, trilhas de montanha, histórias de marinheiros, feiras ao ar livre e passeios no cais ao nascer do sol";
+  const motto =
+    "Toda história merece ser lembrada, mesmo quando já passou muito tempo e os detalhes parecem pequenos demais para importar.";
   for (const name of ["Ana", "Bia"]) {
     await page
       .getByRole("button", { name: "Criar Ficha", exact: true })
       .click();
     await page.getByPlaceholder("Nome", { exact: true }).fill(name);
-    if (name === "Ana")
+    if (name === "Ana") {
       await page
         .getByLabel("Motivação", { exact: true })
         .fill("Encontrar a irmã");
+      await page
+        .getByPlaceholder("Gosta (vírgulas)", { exact: true })
+        .fill(likes);
+      await page.getByPlaceholder("Frase / Lema", { exact: true }).fill(motto);
+      await page.getByLabel("Notas do personagem").fill("Anotações da Ana");
+      await expect(page.getByLabel("Bebidas", { exact: true })).toHaveCount(0);
+      await page
+        .getByLabel("URL da fotografia")
+        .fill(
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9Z0AAAAASUVORK5CYII=",
+        );
+    }
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
   }
+  await expect(page.getByText(likes, { exact: true })).toHaveCSS(
+    "white-space",
+    "normal",
+  );
+  await expect(page.locator("blockquote").filter({ hasText: motto })).toHaveCSS(
+    "white-space",
+    "pre-wrap",
+  );
+  await expect(page.getByText(/Anotações da Ana/)).toBeVisible();
   expect(
     (
       await request.post(`${api}/world/organizations`, {
@@ -339,6 +375,15 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByText("Amigas", { exact: true })).toBeVisible();
   await expect(page.getByText("Nível 9/10")).toBeVisible();
+  const relation = page.getByRole("article").filter({ hasText: "Nível 9/10" });
+  const portraitBounds = await relation
+    .getByRole("img", { name: "Ana" })
+    .boundingBox();
+  const editBounds = await relation
+    .getByRole("button", { name: "Editar relacionamento Amigas" })
+    .boundingBox();
+  expect(portraitBounds!.width).toBeGreaterThanOrEqual(90);
+  expect(editBounds!.y + editBounds!.height).toBeLessThan(portraitBounds!.y);
   await page.getByRole("button", { name: "Vincular organização" }).click();
   const membership = page.getByRole("dialog", { name: "Vincular organização" });
   await membership
@@ -627,6 +672,18 @@ test("editar capítulo mantém formatação e publicar atualiza o progresso", as
   await expect(
     page.getByRole("combobox", { name: "Status do capítulo" }),
   ).toHaveValue("IN_REVIEW");
+  const typography = page.getByRole("button", { name: "Tipografia" });
+  await typography.click();
+  await expect(page.getByRole("button", { name: "Padrão ABNT" })).toHaveCount(
+    0,
+  );
+  const font = page.getByRole("button", { name: "Georgia", exact: true });
+  await font.click();
+  await expect(font).toHaveAttribute("aria-pressed", "true");
+  const spacing = page.getByRole("button", { name: "Amplo", exact: true });
+  await spacing.click();
+  await expect(spacing).toHaveAttribute("aria-pressed", "true");
+  await typography.click();
   await page.getByRole("button", { name: "Modo Foco", exact: true }).click();
   const focus = page.getByRole("dialog", { name: "Modo Foco" });
   await expect(
@@ -1757,6 +1814,17 @@ test("enciclopédia do mundo integra cadastros, vínculos, timeline, backup e is
       "Capítulo relacionado": "A primeira viagem",
     },
   );
+  const linkedTimeline = page.getByRole("list", { name: "Eventos vinculados" });
+  const linkedEvent = linkedTimeline
+    .getByRole("listitem")
+    .filter({ hasText: "A chegada de Clara" });
+  await expect(linkedEvent).toBeVisible();
+  await expect(linkedEvent.getByText("Ano 12", { exact: true })).toBeVisible();
+  expect(
+    await linkedEvent.evaluate(
+      (event) => getComputedStyle(event, "::before").position,
+    ),
+  ).toBe("absolute");
   await page
     .getByRole("button", {
       name: "Ver detalhes de A chegada de Clara",

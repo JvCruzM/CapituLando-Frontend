@@ -43,6 +43,9 @@ export function WorldCatalog({
   characterId?: string;
 }) {
   const config = worldCatalogs[kind];
+  const isTimeline = kind === "events";
+  const CatalogList = isTimeline ? "ol" : "div";
+  const CatalogItem = isTimeline ? "li" : "article";
   const forCharacter =
     kind === "character-organizations" && Boolean(characterId);
   const scopeId = forCharacter ? characterId : parentId;
@@ -338,25 +341,40 @@ export function WorldCatalog({
           Nenhum registro encontrado para este livro.
         </p>
       ) : (
-        <div
-          className={`grid gap-4 ${scopeId ? "" : "sm:grid-cols-2 xl:grid-cols-3"}`}
+        <CatalogList
+          role={isTimeline ? "list" : undefined}
+          aria-label={isTimeline ? label : undefined}
+          className={
+            isTimeline
+              ? "timeline-list"
+              : `grid gap-4 ${scopeId ? "" : "sm:grid-cols-2 xl:grid-cols-3"}`
+          }
         >
           {filtered.map((row) => (
-            <article
+            <CatalogItem
               key={row.id}
-              className="overflow-hidden rounded-3xl border border-[#4b1d3f]/20 bg-[#fcf8f2] shadow-sm dark:border-[#382b47] dark:bg-[#1a1321]"
+              className={`rounded-3xl border border-[#4b1d3f]/20 bg-[#fcf8f2] shadow-sm dark:border-[#382b47] dark:bg-[#1a1321] ${isTimeline ? "timeline-entry" : "overflow-hidden"}`}
             >
               {config.image && worldText(row, config.image) && (
-                <WorldRecordImage
-                  src={worldText(row, config.image)}
-                  alt={recordName(row)}
-                />
+                <div className="overflow-hidden rounded-t-3xl">
+                  <WorldRecordImage
+                    src={worldText(row, config.image)}
+                    alt={recordName(row)}
+                  />
+                </div>
               )}
               <div className="space-y-3 p-5">
                 <div className="flex items-start justify-between gap-2">
-                  <h4 className="font-serif text-lg font-bold">
-                    {recordName(row)}
-                  </h4>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    {isTimeline && worldText(row, "chronologicalDate") && (
+                      <span className="timeline-date">
+                        {worldText(row, "chronologicalDate")}
+                      </span>
+                    )}
+                    <h4 className="font-serif text-lg font-bold">
+                      {recordName(row)}
+                    </h4>
+                  </div>
                   <div className="flex shrink-0 gap-2">
                     <button
                       aria-label={`Editar ${recordName(row)}`}
@@ -389,7 +407,6 @@ export function WorldCatalog({
                         [
                           "type",
                           "category",
-                          "chronologicalDate",
                           "role",
                           "joinedAt",
                           "isActive",
@@ -428,9 +445,9 @@ export function WorldCatalog({
                   </button>
                 )}
               </div>
-            </article>
+            </CatalogItem>
           ))}
-        </div>
+        </CatalogList>
       )}
       {viewing && (
         <WorldDialog
