@@ -1,6 +1,8 @@
 "use client";
 
-import Image from "next/image";
+import { ImageField } from "./ImageField";
+
+import { WorldRecordImage } from "./WorldRecordImage";
 import {
   useCallback,
   useEffect,
@@ -33,15 +35,24 @@ export function WorldCatalog({
   kind,
   storyId,
   parentId,
+  characterId,
 }: {
   kind: WorldKind;
   storyId: string;
   parentId?: string;
+  characterId?: string;
 }) {
   const config = worldCatalogs[kind];
+  const forCharacter =
+    kind === "character-organizations" && Boolean(characterId);
+  const scopeId = forCharacter ? characterId : parentId;
+  const action = forCharacter ? "Vincular organização" : config.action;
+  const label = forCharacter ? "Organizações" : config.label;
   const parentField =
     kind === "character-organizations"
-      ? "organization"
+      ? forCharacter
+        ? "character"
+        : "organization"
       : kind === "event-characters"
         ? "event"
         : "";
@@ -61,19 +72,21 @@ export function WorldCatalog({
   );
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const memberNameField = forCharacter ? "organization" : "character";
+  const members = forCharacter ? pool.organizations : pool.characters;
   const recordName = useCallback(
     (row: WorldRecord) => {
       if (kind === "character-organizations" || kind === "event-characters")
         return (
           worldLabel(
-            (pool.characters || []).find(
-              (character) => character.id === worldReference(row, "character"),
+            (members || []).find(
+              (member) => member.id === worldReference(row, memberNameField),
             ) || row,
-          ) || "Personagem"
+          ) || (forCharacter ? "Organização" : "Personagem")
         );
       return worldLabel(row);
     },
-    [kind, pool.characters],
+    [forCharacter, kind, memberNameField, members],
   );
   useEffect(() => {
     let active = true;
@@ -111,7 +124,7 @@ export function WorldCatalog({
     };
   }, [kind, storyId, config, attempt]);
   const records = (pool[kind] || []).filter(
-    (row) => !parentId || worldReference(row, parentField) === parentId,
+    (row) => !scopeId || worldReference(row, parentField) === scopeId,
   );
   const filtered = records
     .filter((row) =>
@@ -144,7 +157,7 @@ export function WorldCatalog({
             ? Boolean(row[field.key])
             : worldText(row, field.key)
         : (field.default ?? "");
-    if (parentId) values[parentField] = parentId;
+    if (scopeId) values[parentField] = scopeId;
     setForm(values);
     setEditing(row || "new");
     setError("");
@@ -254,17 +267,19 @@ export function WorldCatalog({
     </p>
   );
   return (
-    <section className="space-y-4" aria-label={config.label}>
+    <section className="space-y-4" aria-label={label}>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#4b1d3f]/20 bg-[#fcf8f2] p-4 dark:border-[#382b47] dark:bg-[#1a1321]">
         <div>
           <h3 className="font-serif text-lg font-bold">
-            {config.label}{" "}
+            {label}{" "}
             <span className="text-sm text-stone-600 dark:text-stone-400">
               ({records.length})
             </span>
           </h3>
           <p className="mt-1 text-xs text-stone-600 dark:text-stone-300">
-            {config.description}
+            {forCharacter
+              ? "Registre as organizações das quais o personagem participa."
+              : config.description}
           </p>
         </div>
         <button
@@ -273,7 +288,7 @@ export function WorldCatalog({
           onClick={() => open()}
         >
           <Plus size={16} />
-          {config.action}
+          {action}
         </button>
       </div>
       {loadError && (
@@ -296,7 +311,7 @@ export function WorldCatalog({
           {notice}
         </p>
       )}
-      {!parentId && (
+      {!scopeId && (
         <label className="relative block">
           <Search
             size={16}
@@ -324,7 +339,7 @@ export function WorldCatalog({
         </p>
       ) : (
         <div
-          className={`grid gap-4 ${parentId ? "" : "sm:grid-cols-2 xl:grid-cols-3"}`}
+          className={`grid gap-4 ${scopeId ? "" : "sm:grid-cols-2 xl:grid-cols-3"}`}
         >
           {filtered.map((row) => (
             <article
@@ -332,16 +347,10 @@ export function WorldCatalog({
               className="overflow-hidden rounded-3xl border border-[#4b1d3f]/20 bg-[#fcf8f2] shadow-sm dark:border-[#382b47] dark:bg-[#1a1321]"
             >
               {config.image && worldText(row, config.image) && (
-                <div className="relative h-40 bg-stone-100 dark:bg-[#221a2b]">
-                  <Image
-                    src={worldText(row, config.image)}
-                    alt={recordName(row)}
-                    fill
-                    sizes="(max-width: 640px) 100vw, 400px"
-                    unoptimized
-                    className="object-cover"
-                  />
-                </div>
+                <WorldRecordImage
+                  src={worldText(row, config.image)}
+                  alt={recordName(row)}
+                />
               )}
               <div className="space-y-3 p-5">
                 <div className="flex items-start justify-between gap-2">
@@ -406,7 +415,7 @@ export function WorldCatalog({
                       </p>
                     ) : null;
                   })}
-                {!parentId && (
+                {!scopeId && (
                   <button
                     onClick={() => {
                       setViewing(row);
@@ -428,6 +437,15 @@ export function WorldCatalog({
           title={recordName(viewing)}
           onClose={() => setViewing(null)}
         >
+          {config.image && worldText(viewing, config.image) && (
+            <div className="mb-5 overflow-hidden rounded-2xl">
+              <WorldRecordImage
+                src={worldText(viewing, config.image)}
+                alt={recordName(viewing)}
+                detail
+              />
+            </div>
+          )}
           <dl className="space-y-4">
             {config.fields
               .filter((field) => field.type !== "url")
@@ -473,9 +491,7 @@ export function WorldCatalog({
       )}
       {editing && (
         <WorldDialog
-          title={
-            editing === "new" ? config.action : `Editar ${config.singular}`
-          }
+          title={editing === "new" ? action : `Editar ${config.singular}`}
           busy={busy}
           onClose={() => {
             setEditing(null);
@@ -486,18 +502,81 @@ export function WorldCatalog({
             {error && displayError(error)}
             <fieldset disabled={busy} className="space-y-4">
               {config.fields
-                .filter((field) => !(parentId && field.key === parentField))
-                .map((field) => (
-                  <label
-                    key={field.key}
-                    className={`block text-xs font-bold ${field.type === "checkbox" ? "flex items-center gap-3" : ""}`}
-                  >
-                    {field.label}
-                    {field.required ? " *" : ""}
-                    {field.ref ? (
-                      <>
-                        <select
+                .filter((field) => !(scopeId && field.key === parentField))
+                .map((field) =>
+                  field.type === "url" ? (
+                    <ImageField
+                      key={field.key}
+                      label={field.label}
+                      value={String(form[field.key] ?? "")}
+                      onChange={(value) =>
+                        setForm((previous) => ({
+                          ...previous,
+                          [field.key]: value,
+                        }))
+                      }
+                    />
+                  ) : (
+                    <label
+                      key={field.key}
+                      className={`block text-xs font-bold ${field.type === "checkbox" ? "flex items-center gap-3" : ""}`}
+                    >
+                      {field.label}
+                      {field.required ? " *" : ""}
+                      {field.ref ? (
+                        <>
+                          <select
+                            aria-label={field.label}
+                            className={input}
+                            required={field.required}
+                            value={String(form[field.key] ?? "")}
+                            onChange={(event) =>
+                              setForm({
+                                ...form,
+                                [field.key]: event.target.value,
+                              })
+                            }
+                          >
+                            <option value="">
+                              {field.required ? "Selecione" : "Sem vínculo"}
+                            </option>
+                            {optionsFor(field.ref, field.key).map((option) => (
+                              <option key={option.id} value={option.id}>
+                                {worldLabel(option)}
+                              </option>
+                            ))}
+                          </select>
+                          {(pool[field.ref] || []).length === 0 && (
+                            <span className="mt-2 block font-normal text-stone-600 dark:text-stone-300">
+                              Cadastre{" "}
+                              {field.ref === "races"
+                                ? "uma raça em Universo / Mundo"
+                                : field.ref === "characters"
+                                  ? "uma ficha na aba Personagens"
+                                  : field.ref === "chapters"
+                                    ? "um capítulo no Espaço de Escrita"
+                                    : "os registros relacionados neste livro"}{" "}
+                              para selecionar aqui.
+                            </span>
+                          )}
+                        </>
+                      ) : field.type === "checkbox" ? (
+                        <input
+                          type="checkbox"
+                          checked={Boolean(form[field.key])}
+                          onChange={(event) =>
+                            setForm({
+                              ...form,
+                              [field.key]: event.target.checked,
+                            })
+                          }
+                          className="h-5 w-5 accent-[#4b1d3f] dark:accent-pink-400"
+                        />
+                      ) : field.type === "textarea" ? (
+                        <textarea
                           className={input}
+                          rows={3}
+                          maxLength={field.max || 100000}
                           required={field.required}
                           value={String(form[field.key] ?? "")}
                           onChange={(event) =>
@@ -506,72 +585,28 @@ export function WorldCatalog({
                               [field.key]: event.target.value,
                             })
                           }
-                        >
-                          <option value="">
-                            {field.required ? "Selecione" : "Sem vínculo"}
-                          </option>
-                          {optionsFor(field.ref, field.key).map((option) => (
-                            <option key={option.id} value={option.id}>
-                              {worldLabel(option)}
-                            </option>
-                          ))}
-                        </select>
-                        {(pool[field.ref] || []).length === 0 && (
-                          <span className="mt-2 block font-normal text-stone-600 dark:text-stone-300">
-                            Cadastre{" "}
-                            {field.ref === "races"
-                              ? "uma raça em Universo / Mundo"
-                              : field.ref === "characters"
-                                ? "uma ficha na aba Personagens"
-                                : field.ref === "chapters"
-                                  ? "um capítulo no Espaço de Escrita"
-                                  : "os registros relacionados neste livro"}{" "}
-                            para selecionar aqui.
-                          </span>
-                        )}
-                      </>
-                    ) : field.type === "checkbox" ? (
-                      <input
-                        type="checkbox"
-                        checked={Boolean(form[field.key])}
-                        onChange={(event) =>
-                          setForm({
-                            ...form,
-                            [field.key]: event.target.checked,
-                          })
-                        }
-                        className="h-5 w-5 accent-[#4b1d3f] dark:accent-pink-400"
-                      />
-                    ) : field.type === "textarea" ? (
-                      <textarea
-                        className={input}
-                        rows={3}
-                        maxLength={field.max || 100000}
-                        required={field.required}
-                        value={String(form[field.key] ?? "")}
-                        onChange={(event) =>
-                          setForm({ ...form, [field.key]: event.target.value })
-                        }
-                      />
-                    ) : (
-                      <input
-                        className={input}
-                        type={field.type || "text"}
-                        required={field.required}
-                        maxLength={
-                          field.max || (field.type === "url" ? 2000000 : 1000)
-                        }
-                        min={field.type === "number" ? 0 : undefined}
-                        max={field.type === "number" ? 2147483647 : undefined}
-                        step={field.type === "number" ? 1 : undefined}
-                        value={String(form[field.key] ?? "")}
-                        onChange={(event) =>
-                          setForm({ ...form, [field.key]: event.target.value })
-                        }
-                      />
-                    )}
-                  </label>
-                ))}
+                        />
+                      ) : (
+                        <input
+                          className={input}
+                          type={field.type || "text"}
+                          required={field.required}
+                          maxLength={field.max || 1000}
+                          min={field.type === "number" ? 0 : undefined}
+                          max={field.type === "number" ? 2147483647 : undefined}
+                          step={field.type === "number" ? 1 : undefined}
+                          value={String(form[field.key] ?? "")}
+                          onChange={(event) =>
+                            setForm({
+                              ...form,
+                              [field.key]: event.target.value,
+                            })
+                          }
+                        />
+                      )}
+                    </label>
+                  ),
+                )}
               <div className="flex justify-end gap-3 border-t border-[#4b1d3f]/15 pt-4 dark:border-[#382b47]">
                 <button
                   type="button"

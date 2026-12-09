@@ -8,7 +8,6 @@ import {
   Globe2,
   HeartHandshake,
   Lightbulb,
-  Sparkles,
 } from "lucide-react";
 import { ThemeControl } from "@/components/theme/ThemeControl";
 import { Brand } from "@/components/Brand";
@@ -111,7 +110,7 @@ export default function Page() {
         <section className="mx-auto grid max-w-7xl items-center gap-14 px-5 pb-20 pt-14 sm:px-8 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-16 lg:pb-28">
           <div>
             <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#4b1d3f]/15 bg-[#f3ccde]/40 px-4 py-2 text-xs font-bold uppercase tracking-widest text-[#4b1d3f] dark:border-[#382b47] dark:bg-[#221a2b] dark:text-pink-200">
-              <Sparkles size={14} aria-hidden="true" /> Seu escritório literário
+              Seu escritório literário
             </p>
             <h1 className="max-w-xl font-serif text-5xl font-medium leading-[1.08] tracking-tight text-[#4b1d3f] dark:text-pink-50 sm:text-6xl lg:text-7xl">
               Toda história merece{" "}

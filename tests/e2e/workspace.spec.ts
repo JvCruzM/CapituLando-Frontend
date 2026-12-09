@@ -5,6 +5,7 @@ import {
   type APIRequestContext,
 } from "@playwright/test";
 import { textContrastIssues } from "../support/contrast";
+import { readFile } from "node:fs/promises";
 const api = "http://127.0.0.1:8081";
 const password = "Password123!";
 async function confirmation(request: APIRequestContext, email: string) {
@@ -79,6 +80,9 @@ test("cadastro, confirmação, escrita, recuperação, metas, preferências e ba
   await page.locator("select").first().selectOption("new");
   await page.getByPlaceholder("Ex: Crónicas").fill("Livro de teste");
   await page.getByRole("button", { name: "Criar", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Criar Novo Livro" }),
+  ).toHaveCount(0);
   const editor = page.locator("[contenteditable=true]");
   await editor.fill("Texto de recuperação");
   await page
@@ -99,7 +103,29 @@ test("cadastro, confirmação, escrita, recuperação, metas, preferências e ba
   await page
     .getByPlaceholder("Ex: Escrever o Primeiro Capítulo")
     .fill("Meta persistida");
+  const units = page.getByRole("combobox", { name: "Unidade", exact: true });
+  await expect(units.locator("option")).toHaveText([
+    "Palavras",
+    "Caracteres",
+    "Capítulos",
+    "Páginas",
+    "Cenas",
+    "Minutos",
+    "Horas",
+    "Itens",
+  ]);
+  await units.selectOption("cenas");
+  await page.getByLabel("Progresso atual").fill("2");
+  await page.getByLabel("Objetivo", { exact: true }).fill("5");
+  await page
+    .getByLabel("História vinculada à meta")
+    .selectOption({ label: "Livro de teste" });
   await page.getByRole("button", { name: "Salvar Meta", exact: true }).click();
+  await expect(page.getByText(/2 \/ 5 cenas/)).toBeVisible();
+  await page.getByRole("button", { name: "Concluir Meta persistida" }).click();
+  await expect(page.getByText(/5 \/ 5 cenas/)).toBeVisible();
+  await page.getByRole("button", { name: "Reabrir Meta persistida" }).click();
+  await expect(page.getByText(/4 \/ 5 cenas/)).toBeVisible();
   await expect(
     page.getByText("Dados sincronizados", { exact: true }),
   ).toHaveText("Dados sincronizados");
@@ -130,7 +156,11 @@ test("cadastro, confirmação, escrita, recuperação, metas, preferências e ba
   expect(backup.records.Story).toHaveLength(1);
   expect(backup.records.Chapter).toHaveLength(1);
   expect(backup.records.Goal).toEqual([
-    expect.objectContaining({ title: "Meta persistida" }),
+    expect.objectContaining({
+      title: "Meta persistida",
+      unit: "cenas",
+      story: { id: backup.records.Story[0].id },
+    }),
   ]);
   await page.screenshot({
     path: "test-results/workspace-dark.png",
@@ -212,6 +242,17 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
   await page
     .getByRole("button", { name: "Guardar Ideia", exact: true })
     .click();
+  await page
+    .getByRole("button", { name: "Personalidade", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Salvar no Bloco" }).click();
+  await page
+    .getByLabel("Filtrar ideias por categoria")
+    .selectOption("Personagens");
+  await expect(page.getByText(/Sugestão de Personalidade:/)).toBeVisible();
+  await expect(
+    page.getByText("Uma ideia persistida", { exact: false }),
+  ).toHaveCount(0);
   await expect(
     page.getByText("Dados sincronizados", { exact: true }),
   ).toHaveText("Dados sincronizados");
@@ -236,6 +277,8 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
   await page
     .getByLabel("Título do Evento", { exact: true })
     .fill("Evento persistido");
+  await page.getByLabel("Local", { exact: true }).fill("Porto antigo");
+  await page.getByLabel("Posição na sequência").fill("12");
   await page
     .getByPlaceholder("Escreva os detalhes do acontecimento...")
     .fill("Detalhes do encontro");
@@ -267,20 +310,48 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
       .getByRole("button", { name: "Criar Ficha", exact: true })
       .click();
     await page.getByPlaceholder("Nome", { exact: true }).fill(name);
+    if (name === "Ana")
+      await page
+        .getByLabel("Motivação", { exact: true })
+        .fill("Encontrar a irmã");
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await expect(
       page.getByRole("heading", { name, exact: true }),
     ).toBeVisible();
   }
-  await page.getByRole("button", { name: /^Relacionamentos/ }).click();
+  expect(
+    (
+      await request.post(`${api}/world/organizations`, {
+        headers,
+        data: { name: "Guarda do Porto", story: { id: story.id } },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  await page.getByRole("button", { name: "Vínculos de Ana" }).click();
   await page
     .getByRole("button", { name: "Adicionar Relacionamento", exact: true })
     .click();
   await page
     .getByPlaceholder("Tipo de Ligação", { exact: true })
     .fill("Amigas");
+  await expect(page.getByLabel("Personagem de origem")).toBeDisabled();
+  await page.getByLabel("Nível do vínculo").selectOption("9");
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await expect(page.getByText("Amigas", { exact: true })).toBeVisible();
+  await expect(page.getByText("Nível 9/10")).toBeVisible();
+  await page.getByRole("button", { name: "Vincular organização" }).click();
+  const membership = page.getByRole("dialog", { name: "Vincular organização" });
+  await membership
+    .getByLabel("Organização", { exact: true })
+    .selectOption({ label: "Guarda do Porto" });
+  await membership.getByLabel("Papel na organização").fill("Capitã");
+  await membership.getByLabel("Data ou época de entrada").fill("Ano 12");
+  await membership
+    .getByRole("button", { name: "Salvar registro", exact: true })
+    .click();
+  await expect(
+    page.getByText("Guarda do Porto", { exact: true }),
+  ).toBeVisible();
   await page.reload();
   await expect(
     page.getByText("Boas-vindas, Autora Persistida!", { exact: true }),
@@ -300,20 +371,189 @@ test("ideias, universo, timeline, perfil e relacionamentos persistem após recar
         .getByText(text, { exact: section !== "Bloco de Ideias" }),
     ).toBeVisible();
   }
+  await expect(page.getByText("Nível 9/10")).toBeVisible();
+  await page.getByRole("button", { name: /^Fichas/ }).click();
+  await expect(page.getByText(/Encontrar a irmã/)).toBeVisible();
+  await page.getByRole("button", { name: "Vínculos de Bia" }).click();
+  await expect(page.getByText("Amigas", { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Editar relacionamento Amigas" })
+    .click();
+  await expect(page.getByLabel("Personagem de destino")).toBeDisabled();
+  await page.getByRole("button", { name: "Rival", exact: true }).click();
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(page.getByText("Rival", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^Relacionamentos/ }).click();
+  await page
+    .getByRole("button", { name: "Editar relacionamento Rival" })
+    .click();
+  await page.getByLabel("Personagem de origem").selectOption({ label: "Bia" });
+  await expect(
+    page.getByLabel("Personagem de destino").locator("option:checked"),
+  ).toHaveText("Ana");
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await page.getByRole("button", { name: /^Fichas/ }).click();
+  await page.getByRole("button", { name: "Vínculos de Ana" }).click();
+  await expect(
+    page.getByText("Guarda do Porto", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Capitã/)).toBeVisible();
   const backup = await (await request.get(`${api}/backup`, { headers })).json();
-  expect(backup.records.Idea).toEqual([
-    expect.objectContaining({ story: { id: story.id } }),
-  ]);
+  expect(backup.records.Idea).toHaveLength(2);
+  expect(backup.records.Idea).toContainEqual(
+    expect.objectContaining({
+      story: { id: story.id },
+      category: "Personagens",
+    }),
+  );
   expect(backup.workspace.concepts.value).toHaveLength(1);
   expect(backup.workspace.events.value).toHaveLength(1);
+  expect(backup.workspace.events.value[0]).toMatchObject({
+    location: "Porto antigo",
+    order: 12,
+  });
   expect(backup.records.Character).toHaveLength(2);
   expect(backup.records.CharacterRelationship).toHaveLength(1);
+});
+
+test("cria livro com status mobile e recorta uma foto grande antes do envio", async ({
+  page,
+  request,
+}) => {
+  const email = await account(request);
+  const auth = await (
+    await request.post(api + "/auth/login", { data: { email, password } })
+  ).json();
+  const headers = { Authorization: "Bearer " + auth.accessToken };
+  await login(page, email);
+  await expect(
+    page
+      .getByRole("button", { name: "CapituLando — Painel Principal" })
+      .locator("img"),
+  ).toBeVisible();
+  await expect(page.getByText(/Sessão Privada|Sessão Protegida/)).toHaveCount(
+    0,
+  );
+  await page
+    .getByRole("button", { name: "Projetos / Livros", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Novo livro", exact: true }).click();
+  const book = page.getByRole("dialog", { name: "Criar Novo Livro" });
+  await book.getByLabel("Título", { exact: true }).fill("Livro com status");
+  const status = book.getByRole("combobox", { name: "Status do livro" });
+  await expect(status.locator("option")).toHaveText([
+    "Rascunho",
+    "Em andamento",
+    "Concluída",
+  ]);
+  await status.selectOption("IN_PROGRESS");
+  await book.getByRole("button", { name: "Criar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Livro com status" }),
+  ).toBeVisible();
+  await expect(page.getByText("Em andamento", { exact: true })).toBeVisible();
+  expect(
+    await (await request.get(api + "/stories", { headers })).json(),
+  ).toEqual([
+    expect.objectContaining({
+      title: "Livro com status",
+      status: "IN_PROGRESS",
+    }),
+  ]);
+
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1440;
+    canvas.height = 1080;
+    const context = canvas.getContext("2d")!;
+    const pixels = context.createImageData(canvas.width, canvas.height);
+    for (let offset = 0; offset < pixels.data.length; offset += 65536)
+      crypto.getRandomValues(pixels.data.subarray(offset, offset + 65536));
+    for (let offset = 3; offset < pixels.data.length; offset += 4)
+      pixels.data[offset] = 255;
+    context.putImageData(pixels, 0, 0);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const buffer = Buffer.from(png, "base64");
+  expect(buffer.length).toBeGreaterThan(1_500_000);
+  await page
+    .getByRole("button", { name: "Perfil do Autor", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Editar Perfil", exact: true })
+    .click();
+  await page.getByLabel("Arquivo de imagem", { exact: true }).setInputFiles({
+    name: "foto-grande.png",
+    mimeType: "image/png",
+    buffer,
+  });
+  const crop = page.getByRole("dialog", { name: "Recortar imagem" });
+  const preview = crop.getByRole("img", { name: "Prévia do recorte" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveAttribute("width", "480");
+  await expect(preview).toHaveAttribute("height", "480");
+  const zoom = crop.getByRole("button", { name: "Aumentar zoom" });
+  await zoom.click();
+  await zoom.click();
+  await expect(crop.getByLabel("Ampliação")).toHaveText("150%");
+  const previewData = () =>
+    preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const centered = await previewData();
+  const bounds = (await preview.boundingBox())!;
+  await page.mouse.move(
+    bounds.x + bounds.width / 2,
+    bounds.y + bounds.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    bounds.x + bounds.width * 0.75,
+    bounds.y + bounds.height / 2,
+    { steps: 5 },
+  );
+  await page.mouse.up();
+  await expect.poll(previewData).not.toBe(centered);
+  await crop.getByRole("button", { name: "Usar imagem" }).click();
+  await expect(crop).toHaveCount(0);
+  await expect(page.getByAltText("Prévia da imagem anexada")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Salvar Perfil", exact: true })
+    .click();
+  await expect
+    .poll(async () => {
+      const workspace = await (
+        await request.get(api + "/workspace", { headers })
+      ).json();
+      return workspace.profile.value.avatarUrl;
+    })
+    .toMatch(/^data:image\/(?:webp|jpeg);base64,/);
+  const saved = (
+    await (await request.get(api + "/workspace", { headers })).json()
+  ).profile.value.avatarUrl;
+  expect(saved.length).toBeLessThanOrEqual(300_000);
+  const avatar = page
+    .getByRole("button", { name: "Ver Perfil do Autor" })
+    .getByRole("img");
+  await expect(avatar).toHaveAttribute("src", saved);
+  const avatarFrame = await avatar.locator("..").evaluate((element) => ({
+    radius: Number.parseFloat(getComputedStyle(element).borderTopLeftRadius),
+    width: element.clientWidth,
+  }));
+  expect(avatarFrame.radius).toBeGreaterThanOrEqual(avatarFrame.width / 2);
+  await expect(page.getByText("Medalhas & Hábitos")).toHaveCount(0);
+  const dimensions = await page.evaluate(async (url: string) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  }, saved);
+  expect(dimensions.width).toBe(dimensions.height);
+  expect(dimensions.width).toBeLessThan(1080);
 });
 
 test("editar capítulo mantém formatação e publicar atualiza o progresso", async ({
   page,
   request,
-}) => {
+}, testInfo) => {
   const email = await account(request);
   const auth = await (
     await request.post(`${api}/auth/login`, { data: { email, password } })
@@ -322,7 +562,11 @@ test("editar capítulo mantém formatação e publicar atualiza o progresso", as
   const story = await (
     await request.post(`${api}/stories`, {
       headers,
-      data: { title: "Livro formatado" },
+      data: {
+        title: "Livro formatado",
+        coverImage:
+          "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9Z0AAAAASUVORK5CYII=",
+      },
     })
   ).json();
   const chapter = await (
@@ -330,33 +574,116 @@ test("editar capítulo mantém formatação e publicar atualiza o progresso", as
       headers,
       data: {
         title: "Formatado",
-        content: "<p><b>Texto forte</b></p><p>Outro parágrafo</p>",
+        content:
+          "<p><b>Texto forte</b></p><h2>Próxima seção</h2><ul><li><i>Item em itálico</i></li></ul><blockquote>Citação do capítulo</blockquote><p>Outro parágrafo</p>",
         status: "IN_REVIEW",
       },
     })
   ).json();
+  expect(
+    (
+      await request.post(`${api}/stories`, {
+        headers,
+        data: { title: "Outro livro" },
+      })
+    ).ok(),
+  ).toBeTruthy();
   await login(page, email);
   await page
-    .getByRole("button", { name: "Projetos / Livros", exact: true })
+    .getByRole("button", { name: "Escrever em Livro formatado", exact: true })
     .click();
+  await expect(
+    page.getByRole("combobox", { name: "Livro", exact: true }),
+  ).toHaveValue(story.id);
+  await page
+    .getByRole("button", { name: "Painel Principal", exact: true })
+    .click();
+  await page
+    .getByRole("button", {
+      name: "Ver capítulos de Livro formatado",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Outro livro", exact: true }),
+  ).toHaveCount(0);
+  const cover = page.getByRole("img", { name: "Capa de Livro formatado" });
+  await expect(cover).toBeVisible();
+  expect((await cover.boundingBox())!.width).toBeGreaterThanOrEqual(96);
   await page
     .getByRole("button", { name: "Ler Formatado", exact: true })
     .click();
   await expect(page.locator("main b")).toHaveText("Texto forte");
   await page.getByRole("button", { name: "Editar", exact: true }).click();
+  await expect(page.locator("[contenteditable=true] b")).toHaveText(
+    "Texto forte",
+  );
   await expect(
-    page.getByRole("textbox", { name: "Conteúdo", exact: true }).locator("b"),
-  ).toHaveText("Texto forte");
-  await page.getByLabel("Título", { exact: true }).fill("Formatado revisto");
+    page.getByRole("combobox", { name: "Livro", exact: true }),
+  ).toHaveValue(story.id);
+  await expect(
+    page.getByRole("combobox", { name: "Capítulo ou rascunho" }),
+  ).toHaveValue(chapter.id);
+  await expect(
+    page.getByRole("combobox", { name: "Status do capítulo" }),
+  ).toHaveValue("IN_REVIEW");
+  await page.getByRole("button", { name: "Modo Foco", exact: true }).click();
+  const focus = page.getByRole("dialog", { name: "Modo Foco" });
+  await expect(
+    focus.getByRole("button", { name: "Sair do Foco" }),
+  ).toBeFocused();
+  await expect(
+    focus.getByRole("combobox", { name: "Livro", exact: true }),
+  ).toHaveCount(0);
+  expect((await focus.boundingBox())?.y).toBe(0);
+  const focusEditor = focus.locator("[contenteditable=true]");
+  expect((await focusEditor.boundingBox())!.width).toBeLessThan(900);
+  await expect(focusEditor.locator("b")).toHaveText("Texto forte");
+  const desktopViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await focus.evaluate((element) => element.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("modo-foco-mobile.png") });
+  await page.setViewportSize(desktopViewport);
+  await page.getByPlaceholder("Título...").fill("Formatado revisto");
+  await page.keyboard.press("Escape");
+  await expect(focus).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Modo Foco", exact: true }),
+  ).toBeFocused();
+  await expect(page.getByPlaceholder("Título...")).toHaveValue(
+    "Formatado revisto",
+  );
+  const saveStatus = page
+    .getByRole("status")
+    .filter({ hasText: "Alterações pendentes" });
+  const editor = page.locator("[contenteditable=true]");
+  await page.setViewportSize({ width: 1720, height: 940 });
+  expect((await editor.boundingBox())!.width).toBeLessThanOrEqual(820);
+  await page.screenshot({ path: testInfo.outputPath("escrita-desktop.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(saveStatus).toBeVisible();
+  await expect(saveStatus).toHaveCSS("white-space", "nowrap");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.setViewportSize(desktopViewport);
   await page
     .getByRole("combobox", { name: "Status do capítulo", exact: true })
     .selectOption("PUBLISHED");
-  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await page.getByRole("button", { name: "Atualizar", exact: true }).click();
   await expect(
-    page
-      .getByRole("heading", { name: "Formatado revisto", exact: true })
-      .last(),
+    page.getByRole("button", { name: "Atualizado!", exact: true }),
   ).toBeVisible();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Baixar PDF" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("Formatado revisto.pdf");
+  const pdfPath = testInfo.outputPath("capitulo.pdf");
+  await download.saveAs(pdfPath);
+  expect((await readFile(pdfPath)).subarray(0, 5).toString()).toBe("%PDF-");
   const saved = await (
     await request.get(`${api}/stories/${story.id}/chapters/${chapter.id}`, {
       headers,
@@ -1182,6 +1509,15 @@ test("enciclopédia do mundo integra cadastros, vínculos, timeline, backup e is
   page.setDefaultTimeout(15_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const portrait = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 80;
+    canvas.height = 240;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#693884";
+    context.fillRect(0, 0, 80, 240);
+    return canvas.toDataURL();
+  });
   const email = await account(request);
   const auth = await (
     await request.post(`${api}/auth/login`, { data: { email, password } })
@@ -1226,6 +1562,7 @@ test("enciclopédia do mundo integra cadastros, vínculos, timeline, backup e is
               title: "Nota antiga",
               category: "Lore / História",
               description: "Continua disponível",
+              imageUrl: portrait,
             },
           ],
         },
@@ -1265,16 +1602,39 @@ test("enciclopédia do mundo integra cadastros, vínculos, timeline, backup e is
   await expect(
     page.getByRole("heading", { name: "Nota antiga", exact: true }),
   ).toBeVisible();
+  const noteImage = page.getByRole("img", { name: "Nota antiga", exact: true });
+  await expect(noteImage).toHaveCSS("object-fit", "contain");
+  await expect(noteImage).toHaveJSProperty("naturalHeight", 240);
   await universe("Raças");
   await create("Nova raça", {
     Nome: "Elfos de Aurora",
     Descrição: "Habitantes da floresta",
     Cultura: "Tradição oral",
     Habitat: "Florestas",
+    "URL da imagem": portrait,
   });
   await expect(
     page.getByRole("heading", { name: "Elfos de Aurora", exact: true }),
   ).toBeVisible();
+  const raceImage = page.getByRole("img", {
+    name: "Elfos de Aurora",
+    exact: true,
+  });
+  await expect(raceImage).toHaveCSS("object-fit", "contain");
+  await expect(raceImage).toHaveJSProperty("naturalHeight", 240);
+  await page
+    .getByRole("button", {
+      name: "Ver detalhes de Elfos de Aurora",
+      exact: true,
+    })
+    .click();
+  const raceDetails = page.getByRole("dialog", { name: "Elfos de Aurora" });
+  await expect(
+    raceDetails.getByRole("img", { name: "Elfos de Aurora" }),
+  ).toHaveCSS("object-fit", "contain");
+  await raceDetails
+    .getByRole("button", { name: "Fechar", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Editar Elfos de Aurora", exact: true })
     .click();
@@ -1584,6 +1944,17 @@ test("revisão do capítulo preserva edição em conflito e permite recuperar um
     page.getByRole("alert").filter({ hasText: "Este capítulo foi alterado" }),
   ).toBeVisible();
   await expect(editor).toContainText("Minha edição preservada");
+  await page
+    .getByRole("button", { name: "Comparar versões", exact: true })
+    .click();
+  const comparison = page.getByRole("dialog", { name: "Comparar versões" });
+  await expect(
+    comparison.getByText("Minha edição preservada", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    comparison.getByText("Alteração da outra sessão", { exact: true }),
+  ).toBeVisible();
+  await comparison.getByRole("button", { name: "Fechar", exact: true }).click();
   expect(
     (await (await request.get(path, { headers })).json()).content,
   ).toContain("Alteração da outra sessão");
@@ -1659,11 +2030,8 @@ test("revisão do capítulo preserva edição em conflito e permite recuperar um
     .getByRole("button", { name: "Ler Capítulo disputado", exact: true })
     .click();
   await page.getByRole("button", { name: "Editar", exact: true }).click();
-  const projectEditor = page.getByRole("textbox", {
-    name: "Conteúdo",
-    exact: true,
-  });
-  await projectEditor.fill("Cópia preservada no leitor");
+  const projectEditor = page.locator("[contenteditable=true]");
+  await projectEditor.fill("Cópia preservada no editor");
   const beforeReaderConflict = await (
     await request.get(path, { headers })
   ).json();
@@ -1679,13 +2047,13 @@ test("revisão do capítulo preserva edição em conflito e permite recuperar um
       })
     ).status(),
   ).toBe(200);
-  await page.getByRole("button", { name: "Salvar", exact: true }).click();
+  await page.getByRole("button", { name: "Atualizar", exact: true }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "Este capítulo foi alterado" }),
   ).toBeVisible();
-  await expect(projectEditor).toContainText("Cópia preservada no leitor");
+  await expect(projectEditor).toContainText("Cópia preservada no editor");
   await page
-    .getByRole("button", { name: "Salvar edição como novo rascunho" })
+    .getByRole("button", { name: "Salvar minha cópia como novo rascunho" })
     .click();
   await expect
     .poll(

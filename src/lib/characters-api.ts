@@ -16,6 +16,9 @@ export interface CharacterRecord {
   imageFit?: "cover" | "contain" | null;
   imagePosition?: string | null;
   appearance?: string | null;
+  personality?: string | null;
+  motivation?: string | null;
+  background?: string | null;
   likes?: string | null;
   dislikes?: string | null;
   drinks?: string | null;
@@ -38,6 +41,9 @@ export interface CharacterInput {
   imageFit: "cover" | "contain";
   imagePosition: string;
   appearance: string;
+  personality: string;
+  motivation: string;
+  background: string;
   likes: string;
   dislikes: string;
   drinks: string;

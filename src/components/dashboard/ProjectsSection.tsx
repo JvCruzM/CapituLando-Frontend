@@ -1,7 +1,8 @@
 "use client";
 
 import { sanitizeHtml } from "@/lib/html";
-import { ApiError } from "@/lib/api";
+import Image from "next/image";
+import { BookDialog } from "./BookDialog";
 import React, { useEffect, useState } from "react";
 import {
   BookOpen,
@@ -11,44 +12,38 @@ import {
   Eye,
   X,
   Edit3,
-  Save,
+  Plus,
 } from "lucide-react";
 import {
   deleteChapter,
   deleteStory,
   loadWritingProjects,
-  saveChapter,
+  createStory,
+  storyStatusLabels,
+  chapterStatusLabels,
   updateStory,
   type Chapter,
   type WritingProject,
 } from "@/lib/writing-api";
 
-export function ProjectsSection() {
+export function ProjectsSection({
+  initialStoryId,
+  onEditChapter,
+}: {
+  initialStoryId?: string;
+  onEditChapter: (chapter: Chapter) => void;
+}) {
   const [projects, setProjects] = useState<WritingProject[]>([]);
   const [activeTabMap, setActiveTabMap] = useState<
     Record<string, "chapters" | "drafts">
   >({});
-  const [readingItem, setReadingItem] = useState<{
-    projectId: string;
-    item: Chapter;
+  const [readingItem, setReadingItem] = useState<Chapter | null>(null);
+  const [bookDialog, setBookDialog] = useState<{
+    story?: WritingProject;
   } | null>(null);
-  const [isEditingMode, setIsEditingMode] = useState(false);
-  const [editTitle, setEditTitle] = useState("");
-  const [editContent, setEditContent] = useState("");
-  const [editingProject, setEditingProject] = useState<WritingProject | null>(
-    null,
-  );
-  const [projTitle, setProjTitle] = useState("");
-  const [projGenre, setProjGenre] = useState("");
-  const [projStatus, setProjStatus] =
-    useState<WritingProject["status"]>("DRAFT");
-  const [chapterStatus, setChapterStatus] =
-    useState<Chapter["status"]>("DRAFT");
-  const [projDesc, setProjDesc] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [itemConflict, setItemConflict] = useState(false);
+  const [storyFilter, setStoryFilter] = useState(initialStoryId || "");
 
   const refresh = async () => setProjects(await loadWritingProjects());
   useEffect(() => {
@@ -97,6 +92,7 @@ export function ProjectsSection() {
     try {
       await deleteStory(projectId);
       setProjects((prev) => prev.filter((p) => p.id !== projectId));
+      if (storyFilter === projectId) setStoryFilter("");
     } catch (err) {
       setError(
         err instanceof Error
@@ -105,84 +101,29 @@ export function ProjectsSection() {
       );
     }
   };
-
-  const saveProject = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!editingProject) return;
-    setSaving(true);
-    setError("");
-    try {
-      await updateStory({
-        ...editingProject,
-        title: projTitle.trim(),
-        genre: projGenre.trim(),
-        description: projDesc,
-        status: projStatus,
-      });
-      await refresh();
-      setEditingProject(null);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Não foi possível salvar o projeto.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const saveItem = async (event?: React.FormEvent, asCopy = false) => {
-    event?.preventDefault();
-    if (!readingItem || saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      const item = await saveChapter(
-        readingItem.projectId,
-        {
-          title: editTitle.trim(),
-          content: editContent,
-          status: asCopy ? "DRAFT" : chapterStatus,
-          revision: asCopy ? undefined : readingItem.item.revision,
-        },
-        asCopy ? undefined : readingItem.item.id,
-      );
-      setReadingItem({ ...readingItem, item });
-      setItemConflict(false);
-      if (asCopy) {
-        setChapterStatus("DRAFT");
-        setActiveTabMap((previous) => ({
-          ...previous,
-          [readingItem.projectId]: "drafts",
-        }));
-      }
-      await refresh();
-      setIsEditingMode(false);
-    } catch (err) {
-      setItemConflict(err instanceof ApiError && err.status === 409);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Não foi possível salvar o capítulo.",
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
+  const visibleProjects = projects.filter(
+    (project) => !storyFilter || project.id === storyFilter,
+  );
 
   return (
     <div className="space-y-6 font-sans">
-      <div className="bg-[#fcf8f2] dark:bg-[#1a1120] p-5 rounded-3xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] flex items-center gap-3.5 shadow-xs">
+      <div className="bg-[#fcf8f2] dark:bg-[#1a1120] p-5 rounded-3xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] flex flex-wrap items-center gap-3.5 shadow-xs">
         <div className="p-3 bg-[#f3ccde]/40 dark:bg-[#281832] text-[#4b1d3f] dark:text-pink-300 rounded-2xl">
           <BookOpen size={24} />
         </div>
         <div>
           <h2 className="text-xl font-bold font-serif">Projetos & Livros</h2>
           <p className="text-xs text-stone-600 dark:text-stone-400">
-            Seus projetos e textos salvos na sua conta.
+            Seus projetos e livros salvos na sua conta.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => setBookDialog({})}
+          className="ml-auto flex items-center gap-2 rounded-xl bg-[#4b1d3f] px-4 py-2.5 text-sm font-bold text-white dark:bg-pink-800"
+        >
+          <Plus size={16} /> Novo livro
+        </button>
       </div>
       {error && !readingItem && (
         <p
@@ -192,15 +133,26 @@ export function ProjectsSection() {
           {error}
         </p>
       )}
+      {storyFilter && (
+        <button
+          type="button"
+          onClick={() => setStoryFilter("")}
+          className="rounded-xl border border-[#4b1d3f]/20 px-4 py-2 text-sm font-bold dark:border-[#382b47]"
+        >
+          Ver todos os livros
+        </button>
+      )}
       {loading ? (
         <p className="text-center py-10 text-sm">Carregando seus projetos…</p>
-      ) : projects.length === 0 ? (
+      ) : visibleProjects.length === 0 ? (
         <p className="text-center py-10 text-sm text-stone-600 dark:text-stone-400">
-          Nenhum projeto criado ainda. Comece pelo Espaço de Escrita.
+          Nenhum livro criado ainda.
         </p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {projects.map((project) => {
+        <div
+          className={`grid grid-cols-1 gap-6 ${storyFilter ? "" : "xl:grid-cols-2"}`}
+        >
+          {visibleProjects.map((project) => {
             const subTab = activeTabMap[project.id] || "chapters";
             const items =
               subTab === "chapters" ? project.chapters : project.drafts;
@@ -209,10 +161,23 @@ export function ProjectsSection() {
                 key={project.id}
                 className="bg-[#fcf8f2] dark:bg-[#1a1120] border border-[#4b1d3f]/20 dark:border-[#2e1d3a] rounded-3xl p-6 shadow-xs space-y-4"
               >
-                <div className="flex justify-between items-start">
-                  <div>
+                <div className="flex items-start gap-4">
+                  {project.coverImage && (
+                    <Image
+                      src={project.coverImage}
+                      alt={`Capa de ${project.title}`}
+                      width={288}
+                      height={432}
+                      unoptimized
+                      className="aspect-[2/3] h-auto w-24 shrink-0 rounded-lg bg-[#4b1d3f]/5 object-contain sm:w-32 xl:w-36 dark:bg-white/5"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <span className="text-[10px] font-bold uppercase bg-[#4b1d3f] text-white px-2.5 py-1 rounded-md">
                       {project.genre || "Geral"}
+                    </span>{" "}
+                    <span className="inline-block rounded-md bg-[#f3ccde]/50 px-2.5 py-1 text-[10px] font-bold text-[#4b1d3f] dark:bg-[#382247] dark:text-pink-100">
+                      {storyStatusLabels[project.status]}
                     </span>
                     <h3 className="mt-2 text-lg font-bold font-serif">
                       {project.title}
@@ -223,16 +188,10 @@ export function ProjectsSection() {
                       </p>
                     )}
                   </div>
-                  <div className="flex gap-1">
+                  <div className="flex shrink-0 gap-1">
                     <button
                       aria-label={`Editar ${project.title}`}
-                      onClick={() => {
-                        setEditingProject(project);
-                        setProjStatus(project.status);
-                        setProjTitle(project.title);
-                        setProjGenre(project.genre || "");
-                        setProjDesc(project.description || "");
-                      }}
+                      onClick={() => setBookDialog({ story: project })}
                       className="p-1.5 text-stone-600 dark:text-stone-400"
                     >
                       <Edit3 size={15} />
@@ -273,20 +232,16 @@ export function ProjectsSection() {
                     <div
                       key={item.id}
                       onClick={() => {
-                        setReadingItem({ projectId: project.id, item });
+                        setReadingItem(item);
                         setError("");
-                        setItemConflict(false);
-                        setChapterStatus(item.status);
-                        setEditTitle(item.title);
-                        setEditContent(sanitizeHtml(item.content || ""));
-                        setIsEditingMode(false);
                       }}
                       className="p-3 bg-white dark:bg-[#24172d] border rounded-2xl flex justify-between items-center text-xs cursor-pointer"
                     >
                       <div>
                         <h4 className="font-bold">{item.title}</h4>
                         <p className="text-[10px] text-stone-600 dark:text-stone-400">
-                          {item.wordCount} palavras •{" "}
+                          {chapterStatusLabels[item.status]} · {item.wordCount}{" "}
+                          palavras ·{" "}
                           {item.updatedAt
                             ? new Date(item.updatedAt).toLocaleDateString(
                                 "pt-BR",
@@ -299,17 +254,23 @@ export function ProjectsSection() {
                           aria-label={`Ler ${item.title}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setReadingItem({ projectId: project.id, item });
+                            setReadingItem(item);
                             setError("");
-                            setItemConflict(false);
-                            setChapterStatus(item.status);
-                            setEditTitle(item.title);
-                            setEditContent(sanitizeHtml(item.content || ""));
-                            setIsEditingMode(false);
                           }}
                           className="p-1.5"
                         >
                           <Eye size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Editar ${item.title}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onEditChapter(item);
+                          }}
+                          className="p-1.5"
+                        >
+                          <Edit3 size={15} />
                         </button>
                         <button
                           aria-label={`Excluir ${item.title}`}
@@ -335,79 +296,28 @@ export function ProjectsSection() {
         </div>
       )}
 
-      {editingProject && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-[#fcf8f2] dark:bg-[#18121e] rounded-3xl p-6 w-full max-w-md space-y-4">
-            <div className="flex justify-between">
-              <h3 className="font-bold text-lg">Editar Livro</h3>
-              <button
-                aria-label="Fechar"
-                onClick={() => setEditingProject(null)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={saveProject} className="space-y-3 text-xs">
-              <label className="block font-bold">
-                Título
-                <input
-                  required
-                  value={projTitle}
-                  onChange={(e) => setProjTitle(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white dark:bg-[#221a2b] border rounded-xl"
-                />
-              </label>
-              <label className="block font-bold">
-                Gênero
-                <input
-                  value={projGenre}
-                  onChange={(e) => setProjGenre(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white dark:bg-[#221a2b] border rounded-xl"
-                />
-              </label>
-              <label className="block font-bold">
-                Descrição
-                <textarea
-                  value={projDesc}
-                  onChange={(e) => setProjDesc(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white dark:bg-[#221a2b] border rounded-xl"
-                />
-              </label>
-              <label className="block font-bold">
-                Status do livro
-                <select
-                  className="mt-1 w-full p-2 border rounded-xl text-stone-900"
-                  value={projStatus}
-                  onChange={(event) =>
-                    setProjStatus(
-                      event.target.value as WritingProject["status"],
-                    )
-                  }
-                >
-                  <option value="DRAFT">Rascunho</option>
-                  <option value="IN_PROGRESS">Em andamento</option>
-                  <option value="COMPLETED">Concluído</option>
-                </select>
-              </label>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingProject(null)}
-                  className="px-4 py-2 rounded-xl"
-                >
-                  Cancelar
-                </button>
-                <button
-                  disabled={saving}
-                  className="px-4 py-2 bg-[#4b1d3f] text-white rounded-xl font-bold flex gap-1"
-                >
-                  <Save size={16} />
-                  Salvar
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {bookDialog && (
+        <BookDialog
+          story={bookDialog.story}
+          onClose={() => setBookDialog(null)}
+          onSave={async (details) => {
+            const edited = bookDialog.story;
+            if (edited) {
+              const story = await updateStory({ ...edited, ...details });
+              setProjects((previous) =>
+                previous.map((project) =>
+                  project.id === story.id ? { ...project, ...story } : project,
+                ),
+              );
+            } else {
+              const story = await createStory(details);
+              setProjects((previous) => [
+                ...previous,
+                { ...story, chapters: [], drafts: [] },
+              ]);
+            }
+          }}
+        />
       )}
 
       {readingItem && (
@@ -417,10 +327,10 @@ export function ProjectsSection() {
               <span className="font-bold">Modo Leitura</span>
               <div className="flex gap-2">
                 <button
-                  onClick={() => setIsEditingMode((v) => !v)}
+                  onClick={() => onEditChapter(readingItem)}
                   className="px-3 py-1 rounded-xl text-xs border"
                 >
-                  {isEditingMode ? "Leitor" : "Editar"}
+                  Editar
                 </button>
                 <button
                   aria-label="Fechar"
@@ -430,114 +340,20 @@ export function ProjectsSection() {
                 </button>
               </div>
             </div>
-            {error && (
+            <div className="flex-grow overflow-y-auto space-y-4">
+              <h2 className="text-2xl font-serif font-bold text-center">
+                {readingItem.title}
+              </h2>
               <div
-                role="alert"
-                className="rounded-xl bg-red-100 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-              >
-                {error}
-                {isEditingMode && itemConflict && (
-                  <button
-                    type="button"
-                    disabled={saving}
-                    className="mt-3 block rounded-xl border border-current px-3 py-2 font-bold disabled:opacity-50"
-                    onClick={() => void saveItem(undefined, true)}
-                  >
-                    Salvar edição como novo rascunho
-                  </button>
-                )}
-              </div>
-            )}
-            {isEditingMode ? (
-              <form
-                onSubmit={saveItem}
-                className="flex-grow flex flex-col gap-3 overflow-y-auto"
-              >
-                <label className="text-xs font-bold">
-                  Título
-                  <input
-                    required
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    className="mt-1 w-full p-2.5 border rounded-xl"
-                  />
-                </label>
-                <label className="flex-grow flex flex-col text-xs font-bold">
-                  Conteúdo
-                  <div
-                    contentEditable
-                    suppressContentEditableWarning
-                    role="textbox"
-                    aria-label="Conteúdo"
-                    aria-multiline="true"
-                    className="mt-1 flex-grow min-h-64 w-full p-3 border rounded-xl font-serif"
-                    ref={(element) => {
-                      if (element && !element.dataset.initialized) {
-                        element.innerHTML = sanitizeHtml(editContent);
-                        element.dataset.initialized = "true";
-                      }
-                    }}
-                    onInput={(event) =>
-                      setEditContent(
-                        sanitizeHtml(event.currentTarget.innerHTML),
-                      )
-                    }
-                    onPaste={(event) => {
-                      event.preventDefault();
-                      document.execCommand(
-                        "insertText",
-                        false,
-                        event.clipboardData.getData("text/plain"),
-                      );
-                    }}
-                  />
-                </label>
-                <label className="block font-bold">
-                  Status do capítulo
-                  <select
-                    className="mt-1 w-full p-2 border rounded-xl text-stone-900"
-                    value={chapterStatus}
-                    onChange={(event) =>
-                      setChapterStatus(event.target.value as Chapter["status"])
-                    }
-                  >
-                    <option value="DRAFT">Rascunho</option>
-                    <option value="IN_REVIEW">Em revisão</option>
-                    <option value="PUBLISHED">Publicado</option>
-                    <option value="ARCHIVED">Arquivado</option>
-                  </select>
-                </label>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingMode(false)}
-                    className="px-4 py-2 rounded-xl"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    disabled={saving}
-                    className="px-4 py-2 bg-[#4b1d3f] text-white rounded-xl"
-                  >
-                    Salvar
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="flex-grow overflow-y-auto space-y-4">
-                <h2 className="text-2xl font-serif font-bold text-center">
-                  {readingItem.item.title}
-                </h2>
-                <div
-                  className="font-serif text-base leading-relaxed whitespace-pre-wrap"
-                  dangerouslySetInnerHTML={{
-                    __html: sanitizeHtml(readingItem.item.content || ""),
-                  }}
-                />
-              </div>
-            )}
+                className="font-serif text-base leading-relaxed whitespace-pre-wrap"
+                dangerouslySetInnerHTML={{
+                  __html: sanitizeHtml(readingItem.content || ""),
+                }}
+              />
+            </div>
             <div className="pt-3 border-t text-xs text-stone-600 dark:text-stone-400">
-              {readingItem.item.wordCount} palavras
+              {chapterStatusLabels[readingItem.status]} ·{" "}
+              {readingItem.wordCount} palavras
             </div>
           </div>
         </div>

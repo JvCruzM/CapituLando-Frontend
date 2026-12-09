@@ -1,22 +1,12 @@
 "use client";
 
+import { ImageField } from "./ImageField";
+
 import { useAuthenticatedUser } from "@/components/auth/AuthGuard";
 import { useWorkspaceSection } from "./WorkspaceProvider";
 import Image from "next/image";
 import React, { useState } from "react";
-import {
-  User,
-  Feather,
-  BookOpen,
-  Award,
-  Sparkles,
-  Edit3,
-  Check,
-  Heart,
-  Globe,
-  Mail,
-  Save,
-} from "lucide-react";
+import { User, Edit3, Check, Heart, Globe, Mail, Save } from "lucide-react";
 
 interface AuthorProfile {
   name: string;
@@ -114,7 +104,7 @@ export function ProfileSection() {
       )}
 
       {!isEditing ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 items-start md:grid-cols-3 gap-6">
           <div className="bg-white dark:bg-[#1a1321] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 shadow-sm flex flex-col items-center text-center space-y-4">
             {profile.avatarUrl ? (
               <Image
@@ -214,57 +204,6 @@ export function ProfileSection() {
                 )}
               </div>
             </div>
-
-            <div className="bg-white dark:bg-[#1a1321] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 shadow-sm space-y-4">
-              <h4 className="font-serif font-bold text-lg text-stone-900 dark:text-stone-100 border-b border-[#4b1d3f]/15 dark:border-[#382b47] pb-2 flex items-center gap-2">
-                <Award
-                  size={18}
-                  className="text-[#4b1d3f] dark:text-pink-400"
-                />{" "}
-                Medalhas & Hábitos
-              </h4>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 bg-stone-50 dark:bg-[#221a2b] border border-stone-200 dark:border-[#382b47] rounded-2xl flex items-center gap-3">
-                  <div className="p-2 bg-[#f3ccde] text-[#4b1d3f] rounded-xl font-bold">
-                    <Feather size={18} />
-                  </div>
-                  <div>
-                    <p className="font-bold text-stone-800 dark:text-stone-200">
-                      Escrita Diária
-                    </p>
-                    <span className="text-[10px] text-stone-600 dark:text-stone-400">
-                      Ativo
-                    </span>
-                  </div>
-                </div>
-                <div className="p-3 bg-stone-50 dark:bg-[#221a2b] border border-stone-200 dark:border-[#382b47] rounded-2xl flex items-center gap-3">
-                  <div className="p-2 bg-[#f3ccde] text-[#4b1d3f] rounded-xl font-bold">
-                    <BookOpen size={18} />
-                  </div>
-                  <div>
-                    <p className="font-bold text-stone-800 dark:text-stone-200">
-                      Capítulos
-                    </p>
-                    <span className="text-[10px] text-stone-600 dark:text-stone-400">
-                      Registo
-                    </span>
-                  </div>
-                </div>
-                <div className="p-3 bg-stone-50 dark:bg-[#221a2b] border border-stone-200 dark:border-[#382b47] rounded-2xl flex items-center gap-3">
-                  <div className="p-2 bg-[#f3ccde] text-[#4b1d3f] rounded-xl font-bold">
-                    <Sparkles size={18} />
-                  </div>
-                  <div>
-                    <p className="font-bold text-stone-800 dark:text-stone-200">
-                      Worldbuilder
-                    </p>
-                    <span className="text-[10px] text-stone-600 dark:text-stone-400">
-                      Ativo
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       ) : (
@@ -354,24 +293,14 @@ export function ProfileSection() {
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="profilesection-field-5"
-              className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
-            >
-              URL da Foto / Avatar
-            </label>
-            <input
-              id="profilesection-field-5"
-              type="url"
-              value={formData.avatarUrl}
-              onChange={(e) =>
-                setFormData({ ...formData, avatarUrl: e.target.value })
-              }
-              placeholder="https://exemplo.com/sua-foto.jpg"
-              className="w-full p-2.5 bg-stone-50 dark:bg-[#221a2b] border border-stone-200 dark:border-[#382b47] rounded-xl text-stone-800 dark:text-stone-100"
-            />
-          </div>
+          <ImageField
+            label="URL da Foto / Avatar"
+            value={formData.avatarUrl || ""}
+            onChange={(avatarUrl) =>
+              setFormData((previous) => ({ ...previous, avatarUrl }))
+            }
+            frame="square"
+          />
 
           <div>
             <label

@@ -9,7 +9,7 @@ import {
   Edit2,
   X,
   Check,
-  Sparkles,
+  Brain,
   BookOpen,
   User,
   Globe,
@@ -20,9 +20,9 @@ import { loadStories } from "@/lib/writing-api";
 
 interface Idea {
   id: string;
-  projectId: string;
+  projectId?: string | null;
   content: string;
-  category?: "Geral" | "Nomes" | "Mundo" | "Personagens" | "Regras";
+  category?: string | null;
   createdAt: string;
 }
 
@@ -167,6 +167,30 @@ const SUGGESTIONS_DATABASE: Record<
   },
 };
 
+const ideaCategories = ["Geral", "Nomes", "Mundo", "Personagens", "Regras"];
+const suggestionTypes = {
+  names: { label: "Nome", category: "Nomes", icon: User },
+  personalities: {
+    label: "Personalidade",
+    category: "Personagens",
+    icon: Brain,
+  },
+  worlds: { label: "Mundo / Local", category: "Mundo", icon: Globe },
+  rules: { label: "Regra", category: "Regras", icon: ShieldAlert },
+};
+const normalized = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+const selectStyle =
+  "rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs dark:border-[#382b47] dark:bg-[#221a2b]";
+const formatIdeaDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}/.test(value) && Number.isFinite(Date.parse(value))
+    ? new Date(value).toLocaleDateString("pt-BR")
+    : value;
+
 export function IdeasSection() {
   const [projects, setProjects] = useState<ProjectMinimal[]>([]);
 
@@ -192,31 +216,47 @@ export function IdeasSection() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingIdeaId, setEditingIdeaId] = useState<string | null>(null);
   const [ideaContent, setIdeaContent] = useState("");
-  const [ideaCategory, setIdeaCategory] = useState<Idea["category"]>("Geral");
+  const [ideaCategory, setIdeaCategory] = useState("Geral");
+  const [ideaProjectId, setIdeaProjectId] = useState("");
+  const [filterProject, setFilterProject] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
   const [currentSuggestion, setCurrentSuggestion] = useState<{
     type: string;
     text: string;
+    category: string;
   } | null>(null);
 
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
-  const currentGenre = selectedProject?.genre || "Fantasia";
-  const projectIdeas = ideas.filter((i) => i.projectId === selectedProjectId);
+  const currentGenre = selectedProject?.genre || "Geral";
+  const categories = [
+    ...new Set([
+      ...ideaCategories,
+      ...ideas.map((idea) => idea.category?.trim() || "Geral"),
+    ]),
+  ];
+  const projectIdeas = ideas.filter(
+    (idea) =>
+      (!filterProject || idea.projectId === filterProject) &&
+      (!filterCategory ||
+        (idea.category?.trim() || "Geral") === filterCategory),
+  );
 
   const handleGenerateSuggestion = useCallback(
-    (type: "names" | "personalities" | "worlds" | "rules") => {
-      const db =
-        SUGGESTIONS_DATABASE[currentGenre] || SUGGESTIONS_DATABASE["Geral"];
-      const list = db[type] || SUGGESTIONS_DATABASE["Geral"][type];
-      const text = list[Math.floor(Math.random() * list.length)];
-      const labels: Record<string, string> = {
-        names: "Nome",
-        personalities: "Personalidade",
-        worlds: "Mundo / Local",
-        rules: "Regra",
-      };
-      setCurrentSuggestion({ type: `Sugestão de ${labels[type]}`, text });
+    (type: keyof typeof suggestionTypes) => {
+      const genre =
+        Object.keys(SUGGESTIONS_DATABASE).find(
+          (key) => normalized(key) === normalized(currentGenre),
+        ) || "Geral";
+      const list = SUGGESTIONS_DATABASE[genre][type];
+      const choices = list.filter((text) => text !== currentSuggestion?.text);
+      const { label, category } = suggestionTypes[type];
+      setCurrentSuggestion({
+        type: `Sugestão de ${label}`,
+        text: choices[Math.floor(Math.random() * choices.length)] ?? list[0],
+        category,
+      });
     },
-    [currentGenre],
+    [currentGenre, currentSuggestion?.text],
   );
 
   const handleSaveSuggestionAsIdea = () => {
@@ -225,37 +265,40 @@ export function IdeasSection() {
       id: crypto.randomUUID(),
       projectId: selectedProjectId,
       content: `${currentSuggestion.type}: ${currentSuggestion.text}`,
-      category: "Geral",
-      createdAt: new Date().toLocaleDateString("pt-PT"),
+      category: currentSuggestion.category,
+      createdAt: new Date().toISOString(),
     };
     setIdeas((prev) => [newIdea, ...prev]);
+    setFilterProject(selectedProjectId);
+    setFilterCategory("");
+    setCurrentSuggestion(null);
   };
 
   const handleOpenModal = (idea?: Idea) => {
     if (idea) {
       setEditingIdeaId(idea.id);
       setIdeaContent(idea.content);
-      setIdeaCategory(idea.category || "Geral");
+      setIdeaCategory(idea.category?.trim() || "Geral");
+      setIdeaProjectId(idea.projectId || selectedProjectId);
     } else {
       setEditingIdeaId(null);
       setIdeaContent("");
       setIdeaCategory("Geral");
+      setIdeaProjectId(selectedProjectId);
     }
     setIsModalOpen(true);
   };
 
   const handleSaveIdea = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProjectId) {
-      alert("Crie e selecione um livro primeiro.");
-      return;
-    }
+    if (!ideaProjectId || !ideaContent.trim()) return;
+    const original = ideas.find((idea) => idea.id === editingIdeaId);
     const newIdea: Idea = {
       id: editingIdeaId || crypto.randomUUID(),
-      projectId: selectedProjectId,
-      content: ideaContent,
+      projectId: ideaProjectId,
+      content: ideaContent.trim(),
       category: ideaCategory,
-      createdAt: new Date().toLocaleDateString("pt-PT"),
+      createdAt: original?.createdAt || new Date().toISOString(),
     };
     setIdeas((prev) =>
       editingIdeaId
@@ -290,8 +333,12 @@ export function IdeasSection() {
               className="text-[#4b1d3f] dark:text-pink-300 shrink-0"
             />
             <select
+              aria-label="Livro do gerador de ideias"
               value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
+              onChange={(e) => {
+                setSelectedProjectId(e.target.value);
+                setCurrentSuggestion(null);
+              }}
               className="bg-transparent text-xs font-bold text-stone-800 dark:text-stone-200 focus:outline-none cursor-pointer w-full"
             >
               {projects.map((p) => (
@@ -306,8 +353,9 @@ export function IdeasSection() {
             </select>
           </div>
           <button
+            disabled={!selectedProjectId}
             onClick={() => handleOpenModal()}
-            className="bg-[#4b1d3f] hover:bg-[#38142f] dark:bg-pink-800 dark:hover:bg-pink-900 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm shrink-0 transition-all"
+            className="bg-[#4b1d3f] hover:bg-[#38142f] dark:bg-pink-800 dark:hover:bg-pink-900 text-white px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm shrink-0 transition-all disabled:opacity-50"
           >
             <Plus size={16} /> Nova Ideia
           </button>
@@ -317,32 +365,29 @@ export function IdeasSection() {
       {/* GERADOR CRIATIVO */}
       <div className="bg-[#fcf8f2] dark:bg-[#1a1321] border border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 shadow-xs space-y-4 transition-colors duration-300">
         <div className="flex items-center gap-2 border-b border-[#4b1d3f]/10 dark:border-[#382b47] pb-3">
-          <Sparkles size={18} className="text-[#4b1d3f] dark:text-pink-300" />
+          <Lightbulb size={18} className="text-[#4b1d3f] dark:text-pink-300" />
           <h3 className="font-bold font-serif text-stone-900 dark:text-stone-100 text-sm md:text-base">
             Gerador de Inspiração ({currentGenre})
           </h3>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {[
-            { type: "names" as const, label: "Nomes", icon: User },
-            {
-              type: "personalities" as const,
-              label: "Personalidade",
-              icon: Sparkles,
-            },
-            { type: "worlds" as const, label: "Mundos", icon: Globe },
-            { type: "rules" as const, label: "Regras", icon: ShieldAlert },
-          ].map(({ type, label, icon: Icon }) => (
-            <button
-              key={type}
-              onClick={() => handleGenerateSuggestion(type)}
-              className="p-3 bg-white dark:bg-[#221a2b] hover:bg-[#f3ccde]/30 dark:hover:bg-[#2a2035] border border-stone-200 dark:border-[#382b47] rounded-2xl text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center justify-center gap-2 shadow-xs transition-all"
-            >
-              <Icon size={16} className="text-[#4b1d3f] dark:text-pink-300" />{" "}
-              {label}
-            </button>
-          ))}
+          {(
+            Object.keys(suggestionTypes) as (keyof typeof suggestionTypes)[]
+          ).map((type) => {
+            const { label, icon: Icon } = suggestionTypes[type];
+            return (
+              <button
+                key={type}
+                disabled={!selectedProjectId}
+                onClick={() => handleGenerateSuggestion(type)}
+                className="p-3 bg-white dark:bg-[#221a2b] hover:bg-[#f3ccde]/30 dark:hover:bg-[#2a2035] border border-stone-200 dark:border-[#382b47] rounded-2xl text-xs font-bold text-stone-800 dark:text-stone-200 flex items-center justify-center gap-2 shadow-xs transition-all disabled:opacity-50"
+              >
+                <Icon size={16} className="text-[#4b1d3f] dark:text-pink-300" />{" "}
+                {label}
+              </button>
+            );
+          })}
         </div>
 
         {currentSuggestion && (
@@ -369,8 +414,34 @@ export function IdeasSection() {
       <div className="space-y-4">
         <h3 className="font-bold font-serif text-stone-900 dark:text-stone-100 text-base flex items-center gap-2">
           <Lightbulb size={18} className="text-[#4b1d3f] dark:text-pink-300" />{" "}
-          Notas do Projeto ({projectIdeas.length})
+          Ideias ({projectIdeas.length})
         </h3>
+        <div className="flex flex-wrap gap-3">
+          <select
+            aria-label="Filtrar ideias por livro"
+            className={selectStyle}
+            value={filterProject}
+            onChange={(e) => setFilterProject(e.target.value)}
+          >
+            <option value="">Todos os livros</option>
+            {projects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.title}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar ideias por categoria"
+            className={selectStyle}
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+          >
+            <option value="">Todas as categorias</option>
+            {categories.map((category) => (
+              <option key={category}>{category}</option>
+            ))}
+          </select>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {projectIdeas.map((idea) => (
@@ -399,11 +470,15 @@ export function IdeasSection() {
                   </button>
                 </div>
               </div>
-              <div className="flex justify-between items-center text-[10px] text-stone-600 dark:text-stone-400 border-t border-stone-200 dark:border-[#382b47] pt-3">
+              <div className="flex flex-wrap justify-between items-center gap-2 text-[10px] text-stone-600 dark:text-stone-400 border-t border-stone-200 dark:border-[#382b47] pt-3">
                 <span className="font-bold uppercase tracking-wider text-[#4b1d3f] dark:text-pink-300 bg-white dark:bg-[#221a2b] px-2 py-0.5 rounded border border-[#4b1d3f]/15 dark:border-[#382b47]">
                   {idea.category || "Geral"}
                 </span>
-                <span>{idea.createdAt}</span>
+                <span>
+                  {projects.find((project) => project.id === idea.projectId)
+                    ?.title || "Sem livro"}
+                </span>
+                <span>{formatIdeaDate(idea.createdAt)}</span>
               </div>
             </div>
           ))}
@@ -439,6 +514,24 @@ export function IdeasSection() {
               </button>
             </div>
             <form onSubmit={handleSaveIdea} className="space-y-3 text-xs">
+              <label className="block space-y-1 font-bold">
+                Livro da ideia
+                <select
+                  className={`${selectStyle} block w-full`}
+                  required
+                  value={ideaProjectId}
+                  onChange={(e) => setIdeaProjectId(e.target.value)}
+                >
+                  <option value="" disabled>
+                    Selecione um livro
+                  </option>
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div>
                 <label
                   htmlFor="ideassection-field-1"
@@ -449,16 +542,12 @@ export function IdeasSection() {
                 <select
                   id="ideassection-field-1"
                   value={ideaCategory}
-                  onChange={(e) =>
-                    setIdeaCategory(e.target.value as Idea["category"])
-                  }
+                  onChange={(e) => setIdeaCategory(e.target.value)}
                   className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-800 dark:text-stone-100 focus:outline-none"
                 >
-                  <option value="Geral">Geral</option>
-                  <option value="Nomes">Nomes</option>
-                  <option value="Mundo">Mundo / Cenário</option>
-                  <option value="Personagens">Personagens</option>
-                  <option value="Regras">Regras do Universo</option>
+                  {categories.map((category) => (
+                    <option key={category}>{category}</option>
+                  ))}
                 </select>
               </div>
               <div>

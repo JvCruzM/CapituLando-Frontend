@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { loadWritingProjects, type WritingProject } from "@/lib/writing-api";
+import {
+  loadWritingProjects,
+  storyStatusLabels,
+  type Chapter,
+  type WritingProject,
+} from "@/lib/writing-api";
 import { useAuthenticatedUser } from "@/components/auth/AuthGuard";
 import { useWorkspaceSection } from "@/components/dashboard/WorkspaceProvider";
 import { useTheme, type ThemeMode } from "@/components/theme/ThemeProvider";
@@ -15,16 +20,7 @@ import { GoalsSection } from "@/components/dashboard/GoalsSection";
 import { IdeasSection } from "@/components/dashboard/IdeasSection";
 import { ProfileSection } from "@/components/dashboard/ProfileSection";
 import { SettingsSection } from "@/components/dashboard/SettingsSection";
-import {
-  Feather,
-  ArrowRight,
-  ShieldCheck,
-  BookOpen,
-  Target,
-  Lightbulb,
-  Sparkles,
-  CheckCircle2,
-} from "lucide-react";
+import { Feather, ArrowRight, BookOpen, Target, Lightbulb } from "lucide-react";
 
 interface Goal {
   id: string;
@@ -36,6 +32,14 @@ interface Idea {
 
 export default function Page() {
   const [activeTab, setActiveTab] = useState<string>("painel");
+  const [chapterToEdit, setChapterToEdit] = useState<Chapter>();
+  const [storyToOpen, setStoryToOpen] = useState<string>();
+  function selectTab(tab: string, storyId?: string) {
+    if (activeTab === "escrita" && tab === "escrita") return;
+    setChapterToEdit(undefined);
+    setStoryToOpen(storyId);
+    setActiveTab(tab);
+  }
   const authenticatedUser = useAuthenticatedUser();
   const userName =
     authenticatedUser?.displayName ||
@@ -130,7 +134,17 @@ export default function Page() {
   const renderSection = () => {
     switch (activeTab) {
       case "projetos":
-        return <ProjectsSection key={activeProfileId} />;
+        return (
+          <ProjectsSection
+            key={`${activeProfileId}:${storyToOpen || ""}`}
+            initialStoryId={storyToOpen}
+            onEditChapter={(chapter) => {
+              setChapterToEdit(chapter);
+              setStoryToOpen(chapter.storyId);
+              setActiveTab("escrita");
+            }}
+          />
+        );
       case "personagens":
         return <CharactersSection key={activeProfileId} />;
       case "timeline":
@@ -138,7 +152,13 @@ export default function Page() {
       case "universo":
         return <UniverseSection key={activeProfileId} />;
       case "escrita":
-        return <WritingSpace key={activeProfileId} />;
+        return (
+          <WritingSpace
+            key={activeProfileId}
+            initialChapter={chapterToEdit}
+            initialStoryId={storyToOpen}
+          />
+        );
       case "metas":
         return <GoalsSection key={activeProfileId} />;
       case "ideias":
@@ -156,15 +176,12 @@ export default function Page() {
     <div
       className={`flex flex-col md:flex-row min-h-screen ${isDarkMode ? "dark bg-[#120e17]" : "bg-[#f3ccde]"}`}
     >
-      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Sidebar activeTab={activeTab} setActiveTab={selectTab} />
 
       <main
         className={`flex-1 min-w-0 p-4 sm:p-6 md:p-8 space-y-6 overflow-y-auto transition-colors duration-300 ${isDarkMode ? "bg-[#120e17] text-stone-100" : "bg-[#f3ccde] text-stone-800"}`}
       >
-        <div className="flex flex-wrap gap-2 justify-between items-center">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#4b1d3f] dark:text-pink-300 bg-white/60 dark:bg-[#2a2035] px-3 py-1 rounded-full border border-[#4b1d3f]/20">
-            Escritório Literário
-          </span>
+        <div className="flex justify-end">
           <span className="text-xs font-semibold text-stone-600 dark:text-stone-300 bg-white/80 dark:bg-[#221a2b] border border-[#4b1d3f]/20 dark:border-[#382b47] px-3 py-1.5 rounded-xl shadow-xs">
             {theme === "system" ? "Tema do sistema" : "Tema"} (
             {isDarkMode ? "Escuro" : "Claro"})
@@ -187,20 +204,15 @@ export default function Page() {
           <div className="space-y-6">
             <div className="bg-gradient-to-r from-[#fcf8f2] to-[#f3ccde]/60 dark:from-[#1a1321] dark:to-[#221a2b] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 md:p-8 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative overflow-hidden">
               <div className="space-y-2 z-10 max-w-xl">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/80 dark:bg-[#2a2035] text-[#4b1d3f] dark:text-pink-300 text-xs font-bold border border-[#4b1d3f]/20 shadow-xs">
-                  <Sparkles size={14} />
-                  <span>Sessão Privada Ativa</span>
-                </div>
                 <h1 className="text-2xl md:text-3xl font-bold font-serif">
                   Boas-vindas, {profile.name || userName}!
                 </h1>
                 <p className="text-xs md:text-sm leading-relaxed text-stone-600 dark:text-stone-300">
-                  O seu santuário criativo está pronto. Acompanhe o progresso
-                  das suas obras ou continue a escrever.
+                  Acompanhe o progresso dos seus livros e continue a escrever.
                 </p>
               </div>
               <button
-                onClick={() => setActiveTab("escrita")}
+                onClick={() => selectTab("escrita")}
                 className="z-10 bg-[#4b1d3f] hover:bg-[#38142f] dark:bg-pink-800 dark:hover:bg-pink-900 text-white px-5 py-3 rounded-2xl text-xs font-bold flex items-center gap-2 shadow-md transition-all active:scale-95 shrink-0"
               >
                 <Feather size={18} />
@@ -264,18 +276,18 @@ export default function Page() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="md:col-span-2 bg-white dark:bg-[#1a1321] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 shadow-sm space-y-4">
+            <div>
+              <div className="bg-white dark:bg-[#1a1321] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 shadow-sm space-y-4">
                 <div className="flex justify-between items-center border-b border-[#4b1d3f]/15 dark:border-[#382b47] pb-3">
                   <h3 className="font-serif font-bold text-base flex items-center gap-2">
                     <BookOpen
                       size={18}
                       className="text-[#4b1d3f] dark:text-pink-300"
                     />
-                    <span>Os Seus Livros & Projetos</span>
+                    <span>Os Seus Projetos & Livros</span>
                   </h3>
                   <button
-                    onClick={() => setActiveTab("projetos")}
+                    onClick={() => selectTab("projetos")}
                     className="text-xs font-bold text-[#4b1d3f] dark:text-pink-300 hover:underline flex items-center gap-1"
                   >
                     <span>Ver Todos</span>
@@ -284,24 +296,43 @@ export default function Page() {
                 </div>
                 <div className="space-y-3">
                   {projects.length > 0 ? (
-                    projects.slice(0, 3).map((proj) => (
-                      <div
+                    projects.slice(0, 5).map((proj) => (
+                      <article
                         key={proj.id}
-                        onClick={() => setActiveTab("escrita")}
-                        className="p-4 bg-stone-50 dark:bg-[#221a2b] border border-stone-200 dark:border-[#382b47] rounded-2xl flex justify-between items-center hover:border-[#4b1d3f]/50 transition-all cursor-pointer group"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 dark:border-[#382b47] dark:bg-[#221a2b]"
                       >
                         <div className="space-y-1">
-                          <h4 className="font-serif font-bold text-sm group-hover:text-[#4b1d3f] dark:group-hover:text-pink-300">
+                          <h4 className="font-serif text-sm font-bold">
                             {proj.title}
                           </h4>
                           <span className="inline-block text-[10px] font-bold uppercase tracking-wider bg-[#f3ccde]/60 dark:bg-[#2a2035] text-[#4b1d3f] dark:text-pink-300 px-2 py-0.5 rounded">
                             {proj.genre || "Geral"}
+                          </span>{" "}
+                          <span className="inline-block text-xs font-semibold text-stone-600 dark:text-stone-300">
+                            {storyStatusLabels[proj.status]}
                           </span>
+                          <p className="text-xs text-stone-600 dark:text-stone-300">
+                            {proj.chapters.length + proj.drafts.length} textos ·{" "}
+                            {proj.progressPercentage}% de publicação
+                          </p>
                         </div>
-                        <div className="p-2 bg-white dark:bg-[#1a1321] rounded-xl text-stone-600 dark:text-stone-400 group-hover:text-[#4b1d3f] dark:group-hover:text-pink-300 shadow-xs">
-                          <ArrowRight size={16} />
+                        <div className="flex flex-wrap gap-2 text-xs font-bold">
+                          <button
+                            aria-label={`Ver capítulos de ${proj.title}`}
+                            onClick={() => selectTab("projetos", proj.id)}
+                            className="rounded-xl border border-[#4b1d3f]/20 px-3 py-2 dark:border-[#382b47]"
+                          >
+                            Capítulos
+                          </button>
+                          <button
+                            aria-label={`Escrever em ${proj.title}`}
+                            onClick={() => selectTab("escrita", proj.id)}
+                            className="rounded-xl bg-[#4b1d3f] px-3 py-2 text-white dark:bg-pink-800"
+                          >
+                            Escrever
+                          </button>
                         </div>
-                      </div>
+                      </article>
                     ))
                   ) : (
                     <div className="text-center py-8 text-stone-600 dark:text-stone-400 text-xs italic">
@@ -309,32 +340,6 @@ export default function Page() {
                       criar o seu primeiro livro!
                     </div>
                   )}
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-[#1a1321] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl p-6 shadow-sm space-y-4 flex flex-col justify-between">
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 text-[#4b1d3f] dark:text-pink-300 border-b border-[#4b1d3f]/15 dark:border-[#382b47] pb-3">
-                    <ShieldCheck size={20} />
-                    <h3 className="font-serif font-bold text-base">
-                      Privacidade de Dados
-                    </h3>
-                  </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
-                    A sua conta possui um ecossistema 100% isolado. Nenhuma
-                    alteração afetará outras contas.
-                  </p>
-                </div>
-                <div className="p-3 bg-[#f3ccde]/30 dark:bg-[#221a2b] border border-[#4b1d3f]/20 dark:border-[#382b47] rounded-2xl flex items-center gap-3">
-                  <div className="p-2 bg-[#f3ccde] dark:bg-[#2a2035] text-[#4b1d3f] dark:text-pink-300 rounded-xl">
-                    <CheckCircle2 size={18} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold">Sessão Protegida</p>
-                    <span className="text-[10px] text-stone-600 dark:text-stone-400">
-                      Dados vinculados à sua conta
-                    </span>
-                  </div>
                 </div>
               </div>
             </div>

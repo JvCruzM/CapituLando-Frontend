@@ -1,5 +1,7 @@
 "use client";
 
+import { BookDialog } from "./BookDialog";
+import { WorldDialog } from "./WorldDialog";
 import { prepareEditorBlocks } from "@/lib/editor-formatting";
 import { sanitizeHtml, textToHtml } from "@/lib/html";
 import { ApiError, apiRequest } from "@/lib/api";
@@ -11,6 +13,7 @@ import {
 import { useAuthenticatedUser } from "@/components/auth/AuthGuard";
 import React, { useState, useEffect, useRef } from "react";
 import {
+  chapterStatusLabels,
   createStory,
   loadWritingProjects,
   saveChapter,
@@ -33,7 +36,7 @@ import {
   Check,
   Type,
   Clock,
-  Sparkles,
+  Ruler,
   FileText,
   Sliders,
   Send,
@@ -41,18 +44,25 @@ import {
   FolderOpen,
   PlusCircle,
   RefreshCw,
-  X,
   Indent,
   FileDown,
+  Share2,
 } from "lucide-react";
 
-export function WritingSpace() {
+export function WritingSpace({
+  initialChapter,
+  initialStoryId,
+}: {
+  initialChapter?: Chapter;
+  initialStoryId?: string;
+}) {
   type Recovery = {
     content?: string;
     title?: string;
     projectId?: string;
     chapterId?: string;
     chapterRevision?: number;
+    status?: Chapter["status"];
     type?: "chapter" | "draft";
   };
   const [remoteRecovery, setRemoteRecovery] = useWorkspaceSection<Recovery>(
@@ -64,39 +74,70 @@ export function WritingSpace() {
   const flushWorkspace = useWorkspaceSync();
   const [resolvingRecovery, setResolvingRecovery] = useState(false);
   const recoveryKey = `capitulando:${user.id}:writing`;
-  const [recovered] = useState<{
-    content?: string;
-    title?: string;
-    projectId?: string;
-    chapterId?: string;
-    chapterRevision?: number;
-    type?: "chapter" | "draft";
-  }>(() => {
+  const [recovered] = useState<Recovery>(() => {
     try {
-      const local = JSON.parse(localStorage.getItem(recoveryKey) || "{}");
-      return local.content ? local : remoteRecovery;
+      const local: Recovery = JSON.parse(
+        localStorage.getItem(recoveryKey) || "{}",
+      );
+      return local.content || local.chapterId || local.status
+        ? local
+        : remoteRecovery;
     } catch {
       return remoteRecovery;
     }
   });
-  const [content, setContent] = useState(recovered.content || "");
-  const [title, setTitle] = useState(recovered.title || "Novo Capítulo");
+  const hasRecovery = Boolean(
+    recovered.content || recovered.chapterId || recovered.status,
+  );
+  const openedChapter = hasRecovery ? undefined : initialChapter;
+  const [chapterToOpen, setChapterToOpen] = useState(() =>
+    hasRecovery &&
+    initialChapter &&
+    (recovered.chapterId !== initialChapter.id ||
+      recovered.projectId !== initialChapter.storyId)
+      ? initialChapter
+      : undefined,
+  );
+  const [content, setContent] = useState(() =>
+    openedChapter
+      ? sanitizeHtml(openedChapter.content)
+      : recovered.content || "",
+  );
+  const [title, setTitle] = useState(
+    openedChapter?.title || recovered.title || "Novo Capítulo",
+  );
 
   const [projects, setProjects] = useState<WritingProject[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState(
-    recovered.projectId || "",
+    openedChapter?.storyId || recovered.projectId || initialStoryId || "",
   );
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [apiError, setApiError] = useState("");
   const [exportType, setExportType] = useState<"chapter" | "draft">(
-    recovered.type || "chapter",
+    openedChapter?.status === "DRAFT" ? "draft" : recovered.type || "chapter",
   );
   const [editingItemId, setEditingItemId] = useState<string | null>(
-    recovered.chapterId || null,
+    openedChapter?.id || recovered.chapterId || null,
   );
   const [editingRevision, setEditingRevision] = useState<number | undefined>(
-    recovered.chapterRevision,
+    openedChapter?.revision ?? recovered.chapterRevision,
   );
+  const [selectedStatus, setSelectedStatus] = useState<
+    Chapter["status"] | undefined
+  >(
+    openedChapter?.status ??
+      (recovered.type === "draft" && !recovered.chapterId
+        ? "DRAFT"
+        : recovered.status),
+  );
+  const project = projects.find((item) => item.id === selectedProjectId);
+  const storedChapter =
+    project?.chapters.find((item) => item.id === editingItemId) ??
+    project?.drafts.find((item) => item.id === editingItemId);
+  const chapterStatus =
+    selectedStatus ??
+    storedChapter?.status ??
+    (exportType === "draft" ? "DRAFT" : "IN_REVIEW");
 
   useEffect(() => {
     loadWritingProjects()
@@ -105,8 +146,13 @@ export function WritingSpace() {
         const recoveredProject = loadedProjects.find(
           (project) => project.id === recovered.projectId,
         );
-        if (!recovered.projectId && loadedProjects[0])
-          setSelectedProjectId(loadedProjects[0].id);
+        if (!recovered.projectId && !openedChapter)
+          setSelectedProjectId(
+            loadedProjects.find((project) => project.id === initialStoryId)
+              ?.id ||
+              loadedProjects[0]?.id ||
+              "",
+          );
         if (recovered.projectId && !recoveredProject)
           setApiError(
             "O livro da recuperação não está disponível. Escolha um livro para salvar o texto recuperado.",
@@ -121,6 +167,7 @@ export function WritingSpace() {
           setEditingItemId(null);
           setEditingRevision(undefined);
           setExportType("draft");
+          setSelectedStatus("DRAFT");
         }
       })
       .catch((error: unknown) =>
@@ -131,14 +178,12 @@ export function WritingSpace() {
         ),
       )
       .finally(() => setLoadingProjects(false));
-  }, [recovered.projectId, recovered.chapterId]);
+  }, [recovered.projectId, recovered.chapterId, openedChapter, initialStoryId]);
   const [chapterConflict, setChapterConflict] = useState(false);
 
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newGenre, setNewGenre] = useState("Fantasia");
 
-  const [isSaved, setIsSaved] = useState(!recovered.content);
+  const [isSaved, setIsSaved] = useState(!hasRecovery);
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
   const currentText = useRef({ content, title });
@@ -156,7 +201,8 @@ export function WritingSpace() {
             projectId: selectedProjectId,
             chapterId: editingItemId,
             chapterRevision: editingRevision,
-            type: exportType,
+            status: chapterStatus,
+            type: chapterStatus === "DRAFT" ? "draft" : "chapter",
           }),
         );
       } catch {
@@ -181,7 +227,7 @@ export function WritingSpace() {
     selectedProjectId,
     editingItemId,
     editingRevision,
-    exportType,
+    chapterStatus,
     isSaved,
     recoveryKey,
   ]);
@@ -194,6 +240,9 @@ export function WritingSpace() {
       remoteRecovery.content &&
       (recovered.content !== remoteRecovery.content ||
         recovered.title !== remoteRecovery.title ||
+        (recovered.status &&
+          remoteRecovery.status &&
+          recovered.status !== remoteRecovery.status) ||
         (editingItemId || null) !== (remoteRecovery.chapterId || null) ||
         recovered.projectId !== remoteRecovery.projectId)
     )
@@ -223,7 +272,8 @@ export function WritingSpace() {
           projectId: selectedProjectId,
           chapterId: editingItemId || undefined,
           chapterRevision: editingRevision,
-          type: exportType,
+          status: chapterStatus,
+          type: chapterStatus === "DRAFT" ? "draft" : "chapter",
         }),
       250,
     );
@@ -234,7 +284,7 @@ export function WritingSpace() {
     selectedProjectId,
     editingItemId,
     editingRevision,
-    exportType,
+    chapterStatus,
     isSaved,
     loadingProjects,
     chapterConflict,
@@ -243,13 +293,65 @@ export function WritingSpace() {
     setRemoteRecovery,
   ]);
   const [isFocus, setIsFocus] = useState(false);
+  const writingRef = useRef<HTMLDivElement>(null);
+  const enterFocusRef = useRef<HTMLButtonElement>(null);
+  const exitFocusRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const writing = writingRef.current;
+    if (!isFocus || !writing) return;
+
+    const main = writing.parentElement;
+    const trigger = enterFocusRef.current;
+    const background = [
+      ...Array.from(main?.children ?? []).filter(
+        (element) => element !== writing,
+      ),
+      ...Array.from(main?.parentElement?.children ?? []).filter(
+        (element) => element !== main,
+      ),
+    ].filter(
+      (element): element is HTMLElement =>
+        element instanceof HTMLElement && !element.inert,
+    );
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    background.forEach((element) => {
+      element.inert = true;
+    });
+    exitFocusRef.current?.focus();
+
+    const leaveOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
+      setIsFocus(false);
+    };
+    writing.addEventListener("keydown", leaveOnEscape);
+    return () => {
+      writing.removeEventListener("keydown", leaveOnEscape);
+      background.forEach((element) => {
+        element.inert = false;
+      });
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus({ preventScroll: true });
+    };
+  }, [isFocus]);
   const [copied, setCopied] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const [comparison, setComparison] = useState<{
+    label: string;
+    title?: string;
+    text: string;
+  } | null>(null);
+  const [loadingComparison, setLoadingComparison] = useState(false);
+  const [comparisonError, setComparisonError] = useState("");
   const [success, setSuccess] = useState(false);
 
   const [font, setFont] = useState<"serif" | "sans" | "mono" | "georgia">(
     "serif",
   );
-  const [fontSize, setFontSize] = useState(18);
+  const [fontSize, setFontSize] = useState(17);
   const [lineHeight, setLineHeight] = useState<"relaxed" | "loose" | "normal">(
     "relaxed",
   );
@@ -272,9 +374,8 @@ export function WritingSpace() {
     document.addEventListener("selectionchange", remember);
     return () => document.removeEventListener("selectionchange", remember);
   }, []);
-  const proj = projects.find((p) => p.id === selectedProjectId) || projects[0];
   const items =
-    exportType === "chapter" ? proj?.chapters || [] : proj?.drafts || [];
+    exportType === "chapter" ? project?.chapters || [] : project?.drafts || [];
 
   useEffect(() => {
     try {
@@ -282,17 +383,77 @@ export function WritingSpace() {
     } catch {}
   }, []);
 
-  const plainText = (() => {
+  const toPlainText = (html: string) => {
+    const spaced = html.replace(
+      /<\/(p|div|h[1-6]|li|blockquote)>|<br\s*\/?>/gi,
+      "$&\n",
+    );
     if (typeof document !== "undefined") {
       const tmp = document.createElement("DIV");
-      tmp.innerHTML = content;
-      return tmp.textContent || tmp.innerText || "";
+      tmp.innerHTML = spaced;
+      return (tmp.textContent || "").trim();
     }
-    return content.replace(/<[^>]*>/g, "");
-  })();
+    return spaced.replace(/<[^>]*>/g, "").trim();
+  };
+  const plainText = toPlainText(content);
 
   const wordCount = plainText.trim() ? plainText.trim().split(/\s+/).length : 0;
   const readingTime = Math.ceil(wordCount / 200);
+
+  const copyOrShare = async (share: boolean) => {
+    setExportError("");
+    const text = `${title}\n\n${plainText}`;
+    try {
+      if (share && navigator.share) {
+        await navigator.share({ title, text });
+      } else {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setExportError(
+        share
+          ? "Não foi possível compartilhar o texto."
+          : "Não foi possível copiar o texto.",
+      );
+    }
+  };
+
+  const compareVersions = async () => {
+    if (loadingComparison) return;
+    setLoadingComparison(true);
+    setComparisonError("");
+    try {
+      const remote = workspaceConflict.active
+        ? ((await workspaceConflict.read()) as Recovery)
+        : await apiRequest<Chapter>(
+            `/stories/${selectedProjectId}/chapters/${editingItemId}`,
+          );
+      setComparison({
+        label: workspaceConflict.active
+          ? "Recuperação da outra sessão"
+          : "Capítulo salvo",
+        title: remote.title,
+        text: toPlainText(sanitizeHtml(remote.content || "")),
+      });
+    } catch {
+      setComparisonError("Não foi possível carregar a outra versão.");
+    } finally {
+      setLoadingComparison(false);
+    }
+  };
+  const compareButton = (
+    <button
+      type="button"
+      disabled={loadingComparison}
+      className="rounded-xl border border-current px-3 py-2 disabled:opacity-50"
+      onClick={() => void compareVersions()}
+    >
+      {loadingComparison ? "Carregando versões…" : "Comparar versões"}
+    </button>
+  );
 
   const applyFormat = (command: string, value?: string) => {
     const editor = editorRef.current;
@@ -339,7 +500,8 @@ export function WritingSpace() {
         projectId: selectedProjectId,
         chapterId: editingItemId || undefined,
         chapterRevision: editingRevision,
-        type: exportType,
+        status: chapterStatus,
+        type: chapterStatus === "DRAFT" ? "draft" : "chapter",
       });
       if (!(await flushWorkspace())) {
         setApiError(
@@ -353,15 +515,11 @@ export function WritingSpace() {
           title: title.trim() || "Sem Título",
           content: sanitizeHtml(content),
           revision: asNewDraft ? undefined : editingRevision,
-          status:
-            asNewDraft || exportType === "draft"
-              ? "DRAFT"
-              : items.find((item) => item.id === editingItemId)?.status ||
-                "IN_REVIEW",
+          status: asNewDraft ? "DRAFT" : chapterStatus,
         },
         asNewDraft ? undefined : editingItemId || undefined,
       );
-      const key = asNewDraft || exportType === "draft" ? "drafts" : "chapters";
+      const key = savedChapter.status === "DRAFT" ? "drafts" : "chapters";
       setProjects((previous) =>
         previous.map((project) =>
           project.id === selectedProjectId
@@ -396,7 +554,8 @@ export function WritingSpace() {
       setEditingItemId(savedChapter.id);
       setEditingRevision(savedChapter.revision);
       setChapterConflict(false);
-      if (asNewDraft) setExportType("draft");
+      setExportType(key === "drafts" ? "draft" : "chapter");
+      setSelectedStatus(savedChapter.status);
       const unchanged =
         currentText.current.content === sent.content &&
         currentText.current.title === sent.title;
@@ -419,6 +578,7 @@ export function WritingSpace() {
         setEditingItemId(null);
         setEditingRevision(undefined);
         setExportType("draft");
+        setSelectedStatus("DRAFT");
         setApiError(
           "O capítulo não está mais disponível. Seu texto foi preservado e pode ser salvo como rascunho.",
         );
@@ -463,6 +623,7 @@ export function WritingSpace() {
       setTitle(chapter.title);
       setEditingRevision(chapter.revision);
       setExportType(chapter.status === "DRAFT" ? "draft" : "chapter");
+      setSelectedStatus(chapter.status);
       setProjects((previous) =>
         previous.map((project) =>
           project.id !== selectedProjectId
@@ -513,7 +674,8 @@ export function WritingSpace() {
         projectId: selectedProjectId,
         chapterId: editingItemId || undefined,
         chapterRevision: editingRevision,
-        type: exportType,
+        status: chapterStatus,
+        type: chapterStatus === "DRAFT" ? "draft" : "chapter",
       };
       if (
         choice === "merge" &&
@@ -541,6 +703,7 @@ export function WritingSpace() {
           "/stories/" + selected.projectId + "/chapters/" + selected.chapterId,
         );
         selected.chapterRevision = chapter.revision;
+        selected.status ??= chapter.status;
         setProjects((previous) =>
           previous.map((project) =>
             project.id !== selected.projectId
@@ -566,7 +729,14 @@ export function WritingSpace() {
       setSelectedProjectId(selected.projectId || selectedProjectId);
       setEditingItemId(selected.chapterId || null);
       setEditingRevision(selected.chapterRevision);
-      setExportType(selected.type || "chapter");
+      setExportType(
+        selected.status
+          ? selected.status === "DRAFT"
+            ? "draft"
+            : "chapter"
+          : selected.type || "chapter",
+      );
+      setSelectedStatus(selected.status);
       currentText.current = {
         content: html,
         title: selected.title || "Novo Capítulo",
@@ -585,29 +755,54 @@ export function WritingSpace() {
       setResolvingRecovery(false);
     }
   };
-  const downloadFile = (type: "txt" | "pdf") => {
-    if (type === "txt") {
-      const blob = new Blob([`${title}\n\n${plainText}`], {
-        type: "text/plain;charset=utf-8",
-      });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${title.toLowerCase().replace(/\s+/g, "_")}.txt`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    } else {
-      const w = window.open("", "_blank");
-      if (!w) return;
-      w.document.write(
-        `<html><head><title>${title.replace(/[<>&]/g, "")}</title><style>body{font-family:serif;padding:45px;line-height:1.6}h1{text-align:center}p{text-indent:${indent ? "2.5em" : "0"};margin-bottom:12px;text-align:justify}</style></head><body><h1>${title.replace(/[<>&]/g, "")}</h1>${sanitizeHtml(content)}</body></html>`,
-      );
-      w.document.close();
-      w.onload = () => {
-        w.print();
-        w.close();
-      };
+  function openStoredChapter(chapter: Chapter) {
+    const html = sanitizeHtml(chapter.content || "");
+    setSelectedProjectId(chapter.storyId);
+    setEditingItemId(chapter.id);
+    setEditingRevision(chapter.revision);
+    setSelectedStatus(chapter.status);
+    setExportType(chapter.status === "DRAFT" ? "draft" : "chapter");
+    setChapterConflict(false);
+    setApiError("");
+    setTitle(chapter.title);
+    setContent(html);
+    setIsSaved(true);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = html;
+      prepareEditorBlocks(editorRef.current);
     }
-  };
+  }
+
+  function downloadText() {
+    const blob = new Blob([`${title}\n\n${plainText}`], {
+      type: "text/plain;charset=utf-8",
+    });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.href = url;
+    link.download = `${title.toLowerCase().replace(/\s+/g, "_")}.txt`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function downloadPdf() {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    setExportError("");
+    try {
+      const { downloadWritingPdf } = await import("@/lib/writing-pdf");
+      await downloadWritingPdf({
+        title,
+        html: content,
+        bookTitle: project?.title,
+        indent,
+      });
+    } catch {
+      setExportError("Não foi possível baixar o PDF. Tente novamente.");
+    } finally {
+      setExportingPdf(false);
+    }
+  }
 
   const fontClass = {
     serif: "font-serif",
@@ -615,13 +810,29 @@ export function WritingSpace() {
     mono: "font-mono",
     georgia: "font-[Georgia,serif]",
   }[font];
+  const saveLabel = saving
+    ? "Salvando…"
+    : isSaved
+      ? "Salvo"
+      : "Alterações pendentes";
 
   return (
     <div
-      className={`transition-all duration-300 font-sans ${isFocus ? "fixed inset-0 z-50 bg-[#FCF8F2] dark:bg-[#120e17] p-6 md:p-12 overflow-y-auto" : "space-y-4"}`}
+      ref={writingRef}
+      role={isFocus ? "dialog" : undefined}
+      aria-modal={isFocus || undefined}
+      aria-label={isFocus ? "Modo Foco" : undefined}
+      className={`font-sans ${isFocus ? "fixed inset-0 z-50 !mt-0 overflow-y-auto overscroll-contain bg-[#fcf8f2] px-4 py-5 dark:bg-[#120e17] sm:px-8 sm:py-8" : ""}`}
     >
-      <style>{`
-        .editor-area p, .editor-area div { text-indent: ${indent ? "2.5em" : "0"} !important; margin-bottom: 0.6em; display: block; }
+      <div
+        className={
+          isFocus
+            ? "mx-auto max-w-4xl space-y-5"
+            : "mx-auto max-w-5xl space-y-5"
+        }
+      >
+        <style>{`
+        .editor-area p, .editor-area div { text-indent: ${indent ? "2.5em" : "0"} !important; margin-bottom: 0.85em; display: block; }
         .editor-area h1 { font-size: 2em; font-weight: 700; line-height: 1.2; margin: 0.67em 0; }
         .editor-area h2 { font-size: 1.5em; font-weight: 700; line-height: 1.3; margin: 0.83em 0; }
         .editor-area ul { list-style-type: disc; padding-inline-start: 2em; margin: 0.75em 0; }
@@ -631,582 +842,656 @@ export function WritingSpace() {
         .editor-area h1, .editor-area h2, .editor-area blockquote, .editor-area ul, .editor-area ol, .editor-area li { text-indent: 0 !important; }
       `}</style>
 
-      {apiError && (
-        <div
-          role="alert"
-          className="rounded-xl bg-red-100 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
-        >
-          {apiError}
-          {chapterConflict && !workspaceConflict.active && (
-            <div className="mt-3 flex flex-wrap gap-3">
-              <button
-                disabled={saving}
-                className="rounded-xl border border-current px-3 py-2 font-bold disabled:opacity-50"
-                onClick={() => void handleSave(true)}
-              >
-                Salvar minha cópia como novo rascunho
-              </button>
-              <button
-                disabled={saving}
-                className="rounded-xl border border-current px-3 py-2 disabled:opacity-50"
-                onClick={() => void reloadChapter()}
-              >
-                Carregar versão atual do capítulo
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {workspaceConflict.active && (
-        <div
-          role="alert"
-          className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-stone-900 dark:bg-amber-950 dark:text-stone-100"
-        >
-          <h3 className="font-bold">Recuperação alterada em outra sessão</h3>
-          <p>
-            Esta recuperação é o texto ainda não salvo no capítulo. Escolha qual
-            será sua próxima edição sobre a versão atual do capítulo salvo. As
-            opções abaixo resolvem a recuperação e atualizam a revisão do
-            capítulo em uma única etapa.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-3">
-            {(
-              [
-                ["local", "Manter meu texto"],
-                ["remote", "Usar recuperação da outra sessão"],
-                ["merge", "Mesclar recuperações"],
-              ] as const
-            ).map(([choice, label]) => (
-              <button
-                key={choice}
-                disabled={resolvingRecovery}
-                className="rounded-xl border border-current px-3 py-2 disabled:opacity-50"
-                onClick={() => void resolveRecovery(choice)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {resolvingRecovery && <p role="status">Resolvendo recuperação…</p>}
-        </div>
-      )}
-      {/* HEADER */}
-      <div className="bg-[#FCF8F2] dark:bg-[#1a1120] p-4 md:p-5 rounded-3xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-[#f3ccde]/40 dark:bg-[#281832] text-[#4b1d3f] dark:text-pink-300 rounded-2xl border border-[#4b1d3f]/20 dark:border-[#3d224d]">
-            <Feather size={24} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold font-serif text-stone-900 dark:text-stone-100">
-                Espaço de Escrita
-              </h2>
-              <span
-                className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${isSaved ? "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-200" : "bg-amber-100 text-amber-800 animate-pulse"}`}
-              >
-                {isSaved ? "Guardado" : "A guardar..."}
-              </span>
-            </div>
-            <p className="text-xs text-stone-600 dark:text-stone-400">
-              {editingItemId ? "A rever texto." : "Escreva um novo rascunho."}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
-          <div className="flex items-center gap-1.5 bg-white dark:bg-[#24172d] px-3 py-1.5 rounded-xl border border-[#4b1d3f]/20 dark:border-[#382245]">
-            <BookOpen size={15} className="text-[#4b1d3f] dark:text-pink-300" />
-            <select
-              value={selectedProjectId}
-              disabled={saving}
-              onChange={(e) => {
-                if (e.target.value === "new") {
-                  setIsNewModalOpen(true);
-                  return;
-                }
-                if (
-                  !isSaved &&
-                  !confirm(
-                    "Salvar ou exportar o texto antes de trocar de livro. Deseja descartar esta edição?",
-                  )
-                )
-                  return;
-                setSelectedProjectId(e.target.value);
-                setEditingItemId(null);
-                setEditingRevision(undefined);
-                setChapterConflict(false);
-                setContent("");
-                setTitle("Novo Capítulo");
-                setIsSaved(true);
-                localStorage.removeItem(recoveryKey);
-                setRemoteRecovery({});
-                if (editorRef.current) editorRef.current.innerHTML = "";
-              }}
-              className="bg-transparent text-xs font-bold text-stone-800 dark:text-stone-200 focus:outline-none cursor-pointer"
-            >
-              {loadingProjects && (
-                <option value="">Carregando projetos…</option>
-              )}
-              {!loadingProjects && projects.length === 0 && (
-                <option value="">Nenhum livro criado</option>
-              )}
-              {projects.map((p) => (
-                <option key={p.id} value={p.id} className="dark:bg-[#24172d]">
-                  {p.title}
-                </option>
-              ))}
-              <option
-                value="new"
-                className="font-bold text-[#4b1d3f] dark:text-pink-300"
-              >
-                + Criar Livro...
-              </option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-1 bg-white dark:bg-[#24172d] p-1 rounded-xl border border-[#4b1d3f]/20 dark:border-[#382245] text-xs">
-            <button
-              onClick={() => {
-                setExportType("chapter");
-                if (content) setIsSaved(false);
-              }}
-              className={`px-2.5 py-1 rounded-lg font-semibold ${exportType === "chapter" ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "text-stone-600 dark:text-stone-400"}`}
-            >
-              Capítulo
-            </button>
-            <button
-              onClick={() => {
-                setExportType("draft");
-                if (content) setIsSaved(false);
-              }}
-              className={`px-2.5 py-1 rounded-lg font-semibold ${exportType === "draft" ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "text-stone-600 dark:text-stone-400"}`}
-            >
-              Rascunho
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-white dark:bg-[#24172d] px-3 py-1.5 rounded-xl border border-[#4b1d3f]/20 dark:border-[#382245]">
-            <FolderOpen
-              size={15}
-              className="text-[#4b1d3f] dark:text-pink-300"
-            />
-            <select
-              value={editingItemId || ""}
-              disabled={saving}
-              onChange={(e) => {
-                if (
-                  !isSaved &&
-                  !confirm(
-                    "Descartar o texto ainda não salvo? Exporte ou salve antes de continuar.",
-                  )
-                )
-                  return;
-                const item = items.find((i) => i.id === e.target.value);
-                if (item) {
-                  setEditingItemId(item.id);
-                  setEditingRevision(item.revision);
-                  setChapterConflict(false);
-                  setApiError("");
-                  setTitle(item.title);
-                  setContent(sanitizeHtml(item.content));
-                  setIsSaved(true);
-                  if (editorRef.current) {
-                    editorRef.current.innerHTML = sanitizeHtml(item.content);
-                    prepareEditorBlocks(editorRef.current);
-                  }
-                } else {
-                  setEditingItemId(null);
-                  setEditingRevision(undefined);
-                  setChapterConflict(false);
-                }
-              }}
-              className="bg-transparent text-xs font-bold text-stone-800 dark:text-stone-200 focus:outline-none max-w-[120px] truncate"
-            >
-              <option value="">-- Carregar --</option>
-              {items.map((i) => (
-                <option key={i.id} value={i.id} className="dark:bg-[#24172d]">
-                  {i.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            onClick={() => {
-              if (!isSaved && !confirm("Descartar o texto ainda não salvo?"))
-                return;
-              setEditingItemId(null);
-              setEditingRevision(undefined);
-              setChapterConflict(false);
-              localStorage.removeItem(recoveryKey);
-              setRemoteRecovery({});
-              setIsSaved(true);
-              setTitle("Novo Capítulo");
-              setContent("");
-              if (editorRef.current) editorRef.current.innerHTML = "";
-            }}
-            className="p-2.5 bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200 rounded-xl border border-[#4b1d3f]/20 dark:border-[#382245] text-xs"
-            title="Novo"
-          >
-            <PlusCircle size={15} />
-          </button>
-          <button
-            disabled={saving || loadingProjects || !selectedProjectId}
-            onClick={() => void handleSave()}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${success ? "bg-emerald-600 text-white" : "bg-[#4b1d3f] dark:bg-pink-800 text-white"}`}
-          >
-            {success ? (
-              <Check size={16} />
-            ) : editingItemId ? (
-              <RefreshCw size={15} />
-            ) : (
-              <Send size={15} />
-            )}
-            <span>
-              {success ? "Atualizado!" : editingItemId ? "Atualizar" : "Salvar"}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      {/* FERRAMENTAS & AÇÕES */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowSettings(!showSettings)}
-            className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Sliders size={15} /> Tipografia
-          </button>
-          <button
-            onClick={() => {
-              navigator.clipboard.writeText(`${title}\n\n${plainText}`);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 2000);
-            }}
-            className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
-          >
-            {copied ? (
-              <Check size={15} className="text-emerald-600" />
-            ) : (
-              <Copy size={15} />
-            )}{" "}
-            {copied ? "Copiado!" : "Copiar"}
-          </button>
-          <button
-            onClick={() => downloadFile("txt")}
-            className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Download size={15} /> .TXT
-          </button>
-          <button
-            onClick={() => downloadFile("pdf")}
-            className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
-          >
-            <FileDown size={15} /> .PDF
-          </button>
-        </div>
-        <button
-          onClick={() => setIsFocus(!isFocus)}
-          className="p-2 bg-[#f3ccde]/40 dark:bg-[#281832] text-[#4b1d3f] dark:text-pink-300 border border-[#4b1d3f]/30 dark:border-[#3d224d] rounded-xl text-xs font-bold flex items-center gap-1.5"
-        >
-          {isFocus ? <Minimize2 size={15} /> : <Maximize2 size={15} />}{" "}
-          {isFocus ? "Sair do Foco" : "Modo Foco"}
-        </button>
-      </div>
-
-      {/* PAINEL DE CONFIGURAÇÕES */}
-      {showSettings && (
-        <div className="bg-[#FCF8F2] dark:bg-[#1a1120] border border-[#4b1d3f]/30 dark:border-[#2e1d3a] p-4 rounded-3xl shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 text-xs font-sans">
-          <div>
-            <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
-              Fonte
-            </label>
-            <div className="grid grid-cols-2 gap-1">
-              {(["serif", "sans", "mono", "georgia"] as const).map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setFont(f)}
-                  className={`py-1.5 rounded-xl border capitalize text-center ${font === f ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200"}`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label
-              htmlFor="writingsection-field-1"
-              className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
-            >
-              Tamanho: {fontSize}px
-            </label>
-            <input
-              id="writingsection-field-1"
-              type="range"
-              min="14"
-              max="32"
-              value={fontSize}
-              onChange={(e) => setFontSize(Number(e.target.value))}
-              className="w-full accent-[#4b1d3f] cursor-pointer mt-2"
-            />
-          </div>
-          <div>
-            <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
-              Espaçamento
-            </label>
-            <div className="flex gap-1">
-              {(["normal", "relaxed", "loose"] as const).map((lh) => (
-                <button
-                  key={lh}
-                  onClick={() => setLineHeight(lh)}
-                  className={`flex-1 py-1.5 rounded-xl border capitalize ${lineHeight === lh ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200"}`}
-                >
-                  {lh}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex flex-col justify-end">
-            <button
-              onClick={() => {
-                setFont("georgia");
-                setFontSize(16);
-                setLineHeight("relaxed");
-                setIndent(true);
-              }}
-              className="w-full py-2 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800 rounded-xl font-bold flex items-center justify-center gap-1.5"
-            >
-              <Sparkles size={14} /> Padrão ABNT
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* EDITOR */}
-      <div className="bg-[#FCF8F2] dark:bg-[#1a1120] border border-[#4b1d3f]/20 dark:border-[#2e1d3a] rounded-3xl p-6 md:p-10 shadow-xs space-y-4 relative min-h-[550px] flex flex-col justify-between">
-        <div className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-[#4b1d3f]/15 dark:border-[#2e1d3a] text-stone-700 dark:text-stone-300">
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Negrito"
-            onClick={() => applyFormat("bold")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg font-bold"
-          >
-            <Bold size={16} />
-          </button>
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Itálico"
-            onClick={() => applyFormat("italic")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg italic"
-          >
-            <Italic size={16} />
-          </button>
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Sublinhado"
-            onClick={() => applyFormat("underline")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg underline"
-          >
-            <Underline size={16} />
-          </button>
-          <div className="h-4 w-px bg-stone-300 dark:bg-stone-700 mx-1" />
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Título H1"
-            onClick={() => applyFormat("formatBlock", "<h1>")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
-          >
-            <Heading1 size={16} />
-          </button>
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Título H2"
-            onClick={() => applyFormat("formatBlock", "<h2>")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
-          >
-            <Heading2 size={16} />
-          </button>
-          <div className="h-4 w-px bg-stone-300 dark:bg-[#2e1d3a] mx-1" />
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Citação"
-            onClick={() => applyFormat("formatBlock", "<blockquote>")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
-          >
-            <Quote size={16} />
-          </button>
-          <button
-            onMouseDown={(event) => event.preventDefault()}
-            aria-label="Lista"
-            onClick={() => applyFormat("insertUnorderedList")}
-            className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
-          >
-            <List size={16} />
-          </button>
-          <div className="h-4 w-px bg-stone-300 dark:bg-[#2e1d3a] mx-1" />
-          <button
-            onClick={() => setIndent(!indent)}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 ${indent ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832]"}`}
-          >
-            <Indent size={14} /> {indent ? "Recuo Ativo" : "Sem Recuo"}
-          </button>
-        </div>
-
-        <div>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              setIsSaved(false);
-            }}
-            placeholder="Título..."
-            className="w-full text-2xl md:text-3xl font-bold font-serif bg-transparent border-b border-transparent hover:border-stone-300 focus:border-[#4b1d3f] dark:focus:border-pink-400 focus:outline-none text-stone-900 dark:text-stone-100 pb-2"
-          />
-        </div>
-
-        <div className="flex-grow my-2 relative">
+        {apiError && (
           <div
-            ref={(element) => {
-              editorRef.current = element;
-              if (element && !element.dataset.initialized) {
-                element.innerHTML = sanitizeHtml(recovered.content || "");
-                prepareEditorBlocks(element);
-                element.dataset.initialized = "true";
-              }
-            }}
-            contentEditable={!saving && !resolvingRecovery}
-            onPaste={handlePaste}
-            onInput={(e) => {
-              prepareEditorBlocks(e.currentTarget);
-              setContent(e.currentTarget.innerHTML);
-              setIsSaved(false);
-            }}
-            style={{ fontSize: `${fontSize}px` }}
-            className={`w-full h-full min-h-[380px] bg-transparent focus:outline-none text-stone-800 dark:text-stone-200 ${fontClass} ${lineHeight === "normal" ? "leading-normal" : lineHeight === "loose" ? "leading-loose" : "leading-relaxed"} overflow-y-auto whitespace-pre-wrap editor-area`}
-          />
-        </div>
-
-        <div className="pt-4 border-t border-[#4b1d3f]/15 dark:border-[#2e1d3a] flex flex-wrap items-center justify-between text-xs text-stone-600 dark:text-stone-400 font-medium gap-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="flex items-center gap-1.5">
-              <FileText
-                size={14}
-                className="text-[#4b1d3f] dark:text-pink-300"
-              />{" "}
-              <strong>{wordCount}</strong> Palavras
-            </span>
-            <span className="flex items-center gap-1.5">
-              <Type size={14} className="text-[#4b1d3f] dark:text-pink-300" />{" "}
-              <strong>{plainText.length}</strong> Caracteres
-            </span>
+            role="alert"
+            className="rounded-xl bg-red-100 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-100"
+          >
+            {apiError}
+            {chapterConflict && !workspaceConflict.active && (
+              <div className="mt-3 flex flex-wrap gap-3">
+                {compareButton}
+                <button
+                  disabled={saving}
+                  className="rounded-xl border border-current px-3 py-2 font-bold disabled:opacity-50"
+                  onClick={() => void handleSave(true)}
+                >
+                  Salvar minha cópia como novo rascunho
+                </button>
+                <button
+                  disabled={saving}
+                  className="rounded-xl border border-current px-3 py-2 disabled:opacity-50"
+                  onClick={() => void reloadChapter()}
+                >
+                  Carregar versão atual do capítulo
+                </button>
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-1.5 text-stone-600 dark:text-stone-400">
-            <Clock size={14} /> <span>~{readingTime} min de leitura</span>
+        )}
+        {workspaceConflict.active && (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-stone-900 dark:bg-amber-950 dark:text-stone-100"
+          >
+            <h3 className="font-bold">Recuperação alterada em outra sessão</h3>
+            <p>
+              Esta recuperação é o texto ainda não salvo no capítulo. Escolha
+              qual será sua próxima edição sobre a versão atual do capítulo
+              salvo. As opções abaixo resolvem a recuperação e atualizam a
+              revisão do capítulo em uma única etapa.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              {compareButton}
+              {(
+                [
+                  ["local", "Manter meu texto"],
+                  ["remote", "Usar recuperação da outra sessão"],
+                  ["merge", "Mesclar recuperações"],
+                ] as const
+              ).map(([choice, label]) => (
+                <button
+                  key={choice}
+                  disabled={resolvingRecovery}
+                  className="rounded-xl border border-current px-3 py-2 disabled:opacity-50"
+                  onClick={() => void resolveRecovery(choice)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {resolvingRecovery && <p role="status">Resolvendo recuperação…</p>}
           </div>
-        </div>
-      </div>
-
-      {/* MODAL NOVO LIVRO */}
-      {isNewModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[#FCF8F2] dark:bg-[#18121e] border border-[#4b1d3f]/30 dark:border-[#2e1d3a] rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4 text-stone-900 dark:text-stone-100">
-            <div className="flex justify-between items-center border-b border-[#4b1d3f]/20 dark:border-[#2e1d3a] pb-3">
-              <h3 className="font-bold font-serif text-lg">Criar Novo Livro</h3>
-              <button
-                onClick={() => setIsNewModalOpen(false)}
-                className="text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
+        )}
+        {comparisonError && (chapterConflict || workspaceConflict.active) && (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+            {comparisonError}
+          </p>
+        )}
+        {comparison && (
+          <WorldDialog
+            title="Comparar versões"
+            onClose={() => setComparison(null)}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[
+                { label: "Sessão atual", title, text: plainText },
+                comparison,
+              ].map((version) => (
+                <section
+                  key={version.label}
+                  className="min-w-0 rounded-2xl border border-[#4b1d3f]/20 p-3 dark:border-[#382b47]"
+                >
+                  <h4 className="text-sm font-bold">{version.label}</h4>
+                  {version.title && (
+                    <p className="mt-2 break-words font-serif font-bold">
+                      {version.title}
+                    </p>
+                  )}
+                  <p className="mt-1 max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-sm">
+                    {version.text || "Sem texto"}
+                  </p>
+                </section>
+              ))}
+            </div>
+          </WorldDialog>
+        )}
+        {chapterToOpen && (
+          <div className="rounded-xl border border-amber-400 bg-amber-50 p-4 text-sm text-stone-900 dark:bg-amber-950 dark:text-stone-100">
+            <p>
+              Há uma recuperação de outro texto. Salve a recuperação antes de
+              abrir “{chapterToOpen.title}”.
+            </p>
+            <button
+              type="button"
+              disabled={saving || loadingProjects || workspaceConflict.active}
+              className="mt-2 rounded-lg border border-current px-3 py-2 font-semibold disabled:opacity-50"
+              onClick={() => {
+                if (
+                  !isSaved &&
+                  !confirm(
+                    "Descartar a recuperação e abrir o capítulo selecionado?",
+                  )
+                )
+                  return;
+                if (!isSaved) {
+                  localStorage.removeItem(recoveryKey);
+                  setRemoteRecovery({});
+                }
+                openStoredChapter(chapterToOpen);
+                setChapterToOpen(undefined);
+              }}
+            >
+              Abrir capítulo selecionado
+            </button>
+          </div>
+        )}
+        {isFocus ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#4b1d3f]/15 pb-4 dark:border-[#382b47]">
+            <div>
+              <h2 className="font-serif text-xl font-bold">Modo Foco</h2>
+              <p
+                role="status"
+                className="mt-0.5 text-xs text-stone-600 dark:text-stone-400"
               >
-                <X size={18} />
+                {saveLabel}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                disabled={saving || loadingProjects || !selectedProjectId}
+                onClick={() => void handleSave()}
+                className="rounded-xl bg-[#4b1d3f] px-3 py-2 text-xs font-bold text-white disabled:opacity-50 dark:bg-pink-800"
+              >
+                {editingItemId ? "Atualizar" : "Salvar"}
+              </button>
+              <button
+                ref={exitFocusRef}
+                onClick={() => setIsFocus(false)}
+                className="flex items-center gap-1.5 rounded-xl border border-[#4b1d3f]/30 px-3 py-2 text-xs font-bold dark:border-[#382b47]"
+              >
+                <Minimize2 size={15} /> Sair do Foco
               </button>
             </div>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!newTitle.trim()) return;
-                setApiError("");
-                try {
-                  const story = await createStory({
-                    title: newTitle.trim(),
-                    genre: newGenre.trim(),
-                    description: "",
-                  });
-                  const project: WritingProject = {
-                    ...story,
-                    chapters: [],
-                    drafts: [],
-                  };
-                  setProjects((previous) => [...previous, project]);
-                  setSelectedProjectId(story.id);
-                  setEditingItemId(null);
-                  setEditingRevision(undefined);
-                  setChapterConflict(false);
-                  setNewTitle("");
-                  setIsNewModalOpen(false);
-                } catch (error) {
-                  setApiError(
-                    error instanceof Error
-                      ? error.message
-                      : "Não foi possível criar o livro.",
-                  );
-                }
-              }}
-              className="space-y-3 text-xs"
-            >
-              <div>
-                <label
-                  htmlFor="writingsection-field-2"
-                  className="block font-bold mb-1"
-                >
-                  Título
-                </label>
-                <input
-                  id="writingsection-field-2"
-                  type="text"
-                  required
-                  placeholder="Ex: Crónicas"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382245] rounded-xl focus:outline-none"
-                />
+          </div>
+        ) : (
+          <div className="space-y-4 rounded-3xl border border-[#4b1d3f]/20 bg-[#FCF8F2] p-4 dark:border-[#2e1d3a] dark:bg-[#1a1120] sm:p-5">
+            <div className="flex items-center gap-3">
+              <div className="shrink-0 rounded-2xl border border-[#4b1d3f]/20 bg-[#f3ccde]/40 p-3 text-[#4b1d3f] dark:border-[#3d224d] dark:bg-[#281832] dark:text-pink-300">
+                <Feather size={24} />
               </div>
-              <div>
-                <label
-                  htmlFor="writingsection-field-3"
-                  className="block font-bold mb-1"
-                >
-                  Género
-                </label>
-                <input
-                  id="writingsection-field-3"
-                  type="text"
-                  required
-                  placeholder="Ex: Fantasia"
-                  value={newGenre}
-                  onChange={(e) => setNewGenre(e.target.value)}
-                  className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl focus:outline-none"
-                />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <h2 className="text-xl font-bold font-serif text-stone-900 dark:text-stone-100">
+                    Espaço de Escrita
+                  </h2>
+                  <span
+                    role="status"
+                    className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${isSaved ? "border-emerald-300 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" : "border-amber-200 bg-amber-100 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"}`}
+                  >
+                    {saveLabel}
+                  </span>
+                </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#4b1d3f]/20 dark:border-[#2e1d3a]">
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#4b1d3f]/10 pt-4 dark:border-[#2e1d3a]">
+              <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-[#4b1d3f]/20 bg-white px-3 py-2 dark:border-[#382245] dark:bg-[#24172d]">
+                <BookOpen
+                  size={15}
+                  className="shrink-0 text-[#4b1d3f] dark:text-pink-300"
+                />
+                <select
+                  aria-label="Livro"
+                  value={selectedProjectId}
+                  disabled={saving}
+                  onChange={(e) => {
+                    if (e.target.value === "new") {
+                      setIsNewModalOpen(true);
+                      return;
+                    }
+                    if (
+                      !isSaved &&
+                      !confirm(
+                        "Salvar ou exportar o texto antes de trocar de livro. Deseja descartar esta edição?",
+                      )
+                    )
+                      return;
+                    setSelectedProjectId(e.target.value);
+                    setEditingItemId(null);
+                    setEditingRevision(undefined);
+                    setSelectedStatus(undefined);
+                    setChapterConflict(false);
+                    setContent("");
+                    setTitle("Novo Capítulo");
+                    setIsSaved(true);
+                    localStorage.removeItem(recoveryKey);
+                    setRemoteRecovery({});
+                    if (editorRef.current) editorRef.current.innerHTML = "";
+                  }}
+                  className="min-w-0 max-w-48 cursor-pointer truncate bg-transparent text-xs font-bold text-stone-800 dark:text-stone-200"
+                >
+                  {loadingProjects && (
+                    <option value="">Carregando projetos…</option>
+                  )}
+                  {!loadingProjects && projects.length === 0 && (
+                    <option value="">Nenhum livro criado</option>
+                  )}
+                  {projects.map((p) => (
+                    <option
+                      key={p.id}
+                      value={p.id}
+                      className="dark:bg-[#24172d]"
+                    >
+                      {p.title}
+                    </option>
+                  ))}
+                  <option
+                    value="new"
+                    className="font-bold text-[#4b1d3f] dark:text-pink-300"
+                  >
+                    + Criar Livro...
+                  </option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1 bg-white dark:bg-[#24172d] p-1 rounded-xl border border-[#4b1d3f]/20 dark:border-[#382245] text-xs">
                 <button
                   type="button"
-                  onClick={() => setIsNewModalOpen(false)}
-                  className="px-4 py-2 bg-stone-200 dark:bg-stone-800 rounded-xl font-semibold"
+                  aria-pressed={exportType === "chapter"}
+                  disabled={saving || resolvingRecovery}
+                  onClick={() => {
+                    setExportType("chapter");
+                    if (chapterStatus === "DRAFT") {
+                      setSelectedStatus("IN_REVIEW");
+                      if (content || editingItemId) setIsSaved(false);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-semibold ${exportType === "chapter" ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "text-stone-600 dark:text-stone-400"}`}
                 >
-                  Cancelar
+                  Capítulo
                 </button>
                 <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#4b1d3f] dark:bg-pink-800 text-white rounded-xl font-bold flex items-center gap-1"
+                  type="button"
+                  aria-pressed={exportType === "draft"}
+                  disabled={saving || resolvingRecovery}
+                  onClick={() => {
+                    setExportType("draft");
+                    if (chapterStatus !== "DRAFT") {
+                      setSelectedStatus("DRAFT");
+                      if (content || editingItemId) setIsSaved(false);
+                    }
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-semibold ${exportType === "draft" ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "text-stone-600 dark:text-stone-400"}`}
                 >
-                  <Check size={16} /> Criar
+                  Rascunho
                 </button>
               </div>
-            </form>
+
+              <div className="flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-[#4b1d3f]/20 bg-white px-3 py-2 dark:border-[#382245] dark:bg-[#24172d]">
+                <FolderOpen
+                  size={15}
+                  className="shrink-0 text-[#4b1d3f] dark:text-pink-300"
+                />
+                <select
+                  aria-label="Capítulo ou rascunho"
+                  value={editingItemId || ""}
+                  disabled={saving}
+                  onChange={(e) => {
+                    if (
+                      !isSaved &&
+                      !confirm(
+                        "Descartar o texto ainda não salvo? Exporte ou salve antes de continuar.",
+                      )
+                    )
+                      return;
+                    const item = items.find((i) => i.id === e.target.value);
+                    if (item) {
+                      openStoredChapter(item);
+                    } else {
+                      setEditingItemId(null);
+                      setEditingRevision(undefined);
+                      setSelectedStatus(undefined);
+                      setChapterConflict(false);
+                    }
+                  }}
+                  className="min-w-0 max-w-48 truncate bg-transparent text-xs font-bold text-stone-800 dark:text-stone-200"
+                >
+                  <option value="">-- Carregar --</option>
+                  {items.map((i) => (
+                    <option
+                      key={i.id}
+                      value={i.id}
+                      className="dark:bg-[#24172d]"
+                    >
+                      {i.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                Status do capítulo
+                <select
+                  value={chapterStatus}
+                  disabled={saving || resolvingRecovery}
+                  onChange={(event) => {
+                    setSelectedStatus(event.target.value as Chapter["status"]);
+                    setIsSaved(false);
+                  }}
+                  className="rounded-xl border border-[#4b1d3f]/20 bg-white px-2 py-1.5 text-stone-900 dark:border-[#382245] dark:bg-[#24172d] dark:text-stone-100"
+                >
+                  {Object.entries(chapterStatusLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <button
+                onClick={() => {
+                  if (
+                    !isSaved &&
+                    !confirm("Descartar o texto ainda não salvo?")
+                  )
+                    return;
+                  setEditingItemId(null);
+                  setEditingRevision(undefined);
+                  setSelectedStatus(undefined);
+                  setChapterConflict(false);
+                  localStorage.removeItem(recoveryKey);
+                  setRemoteRecovery({});
+                  setIsSaved(true);
+                  setTitle("Novo Capítulo");
+                  setContent("");
+                  if (editorRef.current) editorRef.current.innerHTML = "";
+                }}
+                className="p-2.5 bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200 rounded-xl border border-[#4b1d3f]/20 dark:border-[#382245] text-xs"
+                title="Novo"
+              >
+                <PlusCircle size={15} />
+              </button>
+              <button
+                disabled={saving || loadingProjects || !selectedProjectId}
+                onClick={() => void handleSave()}
+                className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${success ? "bg-emerald-600 text-white" : "bg-[#4b1d3f] dark:bg-pink-800 text-white"}`}
+              >
+                {success ? (
+                  <Check size={16} />
+                ) : editingItemId ? (
+                  <RefreshCw size={15} />
+                ) : (
+                  <Send size={15} />
+                )}
+                <span>
+                  {success
+                    ? "Atualizado!"
+                    : editingItemId
+                      ? "Atualizar"
+                      : "Salvar"}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* FERRAMENTAS & AÇÕES */}
+        <div
+          className={
+            isFocus
+              ? "hidden"
+              : "flex flex-wrap items-center justify-between gap-2 px-1"
+          }
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setShowSettings(!showSettings)}
+              className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Sliders size={15} /> Tipografia
+            </button>
+            <button
+              onClick={() => void copyOrShare(false)}
+              className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
+            >
+              {copied ? (
+                <Check size={15} className="text-emerald-600" />
+              ) : (
+                <Copy size={15} />
+              )}{" "}
+              {copied ? "Copiado!" : "Copiar"}
+            </button>
+            <button
+              onClick={() => void copyOrShare(true)}
+              className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Share2 size={15} /> Compartilhar
+            </button>
+            <button
+              onClick={downloadText}
+              className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Download size={15} /> .TXT
+            </button>
+            <button
+              onClick={() => void downloadPdf()}
+              disabled={exportingPdf}
+              className="p-2 bg-[#FCF8F2] dark:bg-[#1a1120] text-stone-700 dark:text-stone-300 rounded-xl border border-[#4b1d3f]/20 dark:border-[#2e1d3a] text-xs font-semibold flex items-center gap-1.5"
+            >
+              <FileDown size={15} />{" "}
+              {exportingPdf ? "Gerando PDF…" : "Baixar PDF"}
+            </button>
+          </div>
+          <button
+            ref={enterFocusRef}
+            onClick={() => setIsFocus(true)}
+            className="p-2 bg-[#f3ccde]/40 dark:bg-[#281832] text-[#4b1d3f] dark:text-pink-300 border border-[#4b1d3f]/30 dark:border-[#3d224d] rounded-xl text-xs font-bold flex items-center gap-1.5"
+          >
+            <Maximize2 size={15} /> Modo Foco
+          </button>
+        </div>
+
+        {exportError && (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+            {exportError}
+          </p>
+        )}
+
+        {/* PAINEL DE CONFIGURAÇÕES */}
+        {showSettings && (
+          <div className="bg-[#FCF8F2] dark:bg-[#1a1120] border border-[#4b1d3f]/30 dark:border-[#2e1d3a] p-4 rounded-3xl shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 text-xs font-sans">
+            <div>
+              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+                Fonte
+              </label>
+              <div className="grid grid-cols-2 gap-1">
+                {(["serif", "sans", "mono", "georgia"] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setFont(f)}
+                    className={`py-1.5 rounded-xl border capitalize text-center ${font === f ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200"}`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label
+                htmlFor="writingsection-field-1"
+                className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
+              >
+                Tamanho: {fontSize}px
+              </label>
+              <input
+                id="writingsection-field-1"
+                type="range"
+                min="14"
+                max="32"
+                value={fontSize}
+                onChange={(e) => setFontSize(Number(e.target.value))}
+                className="w-full accent-[#4b1d3f] cursor-pointer mt-2"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-stone-700 dark:text-stone-300 mb-1">
+                Espaçamento
+              </label>
+              <div className="flex gap-1">
+                {(["normal", "relaxed", "loose"] as const).map((lh) => (
+                  <button
+                    key={lh}
+                    onClick={() => setLineHeight(lh)}
+                    className={`flex-1 py-1.5 rounded-xl border capitalize ${lineHeight === lh ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "bg-white dark:bg-[#24172d] text-stone-700 dark:text-stone-200"}`}
+                  >
+                    {lh}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col justify-end">
+              <button
+                onClick={() => {
+                  setFont("georgia");
+                  setFontSize(16);
+                  setLineHeight("relaxed");
+                  setIndent(true);
+                }}
+                className="w-full py-2 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-800 rounded-xl font-bold flex items-center justify-center gap-1.5"
+              >
+                <Ruler size={14} /> Padrão ABNT
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* EDITOR */}
+        <div
+          className={`mx-auto flex w-full max-w-4xl flex-col gap-5 rounded-3xl border border-[#4b1d3f]/20 bg-[#FCF8F2] shadow-xs dark:border-[#2e1d3a] dark:bg-[#1a1120] ${isFocus ? "p-4 sm:p-8 md:p-10" : "p-4 sm:p-8 md:px-12"}`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-[#4b1d3f]/15 dark:border-[#2e1d3a] text-stone-700 dark:text-stone-300">
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Negrito"
+              onClick={() => applyFormat("bold")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg font-bold"
+            >
+              <Bold size={16} />
+            </button>
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Itálico"
+              onClick={() => applyFormat("italic")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg italic"
+            >
+              <Italic size={16} />
+            </button>
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Sublinhado"
+              onClick={() => applyFormat("underline")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg underline"
+            >
+              <Underline size={16} />
+            </button>
+            <div className="h-4 w-px bg-stone-300 dark:bg-stone-700 mx-1" />
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Título H1"
+              onClick={() => applyFormat("formatBlock", "<h1>")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
+            >
+              <Heading1 size={16} />
+            </button>
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Título H2"
+              onClick={() => applyFormat("formatBlock", "<h2>")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
+            >
+              <Heading2 size={16} />
+            </button>
+            <div className="h-4 w-px bg-stone-300 dark:bg-[#2e1d3a] mx-1" />
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Citação"
+              onClick={() => applyFormat("formatBlock", "<blockquote>")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
+            >
+              <Quote size={16} />
+            </button>
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              aria-label="Lista"
+              onClick={() => applyFormat("insertUnorderedList")}
+              className="p-1.5 hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832] rounded-lg"
+            >
+              <List size={16} />
+            </button>
+            <div className="h-4 w-px bg-stone-300 dark:bg-[#2e1d3a] mx-1" />
+            <button
+              onClick={() => setIndent(!indent)}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1 ${indent ? "bg-[#4b1d3f] text-white dark:bg-pink-800" : "hover:bg-[#f3ccde]/40 dark:hover:bg-[#281832]"}`}
+            >
+              <Indent size={14} /> {indent ? "Recuo Ativo" : "Sem Recuo"}
+            </button>
+          </div>
+
+          <div>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setIsSaved(false);
+              }}
+              placeholder="Título..."
+              className="w-full border-b border-transparent bg-transparent pb-1 font-serif text-xl font-bold leading-snug text-stone-900 hover:border-stone-300 focus:border-[#4b1d3f] focus:outline-none sm:text-2xl dark:text-stone-100 dark:focus:border-pink-400"
+            />
+          </div>
+
+          <div>
+            <div
+              ref={(element) => {
+                editorRef.current = element;
+                if (element && !element.dataset.initialized) {
+                  element.innerHTML = sanitizeHtml(content);
+                  prepareEditorBlocks(element);
+                  element.dataset.initialized = "true";
+                }
+              }}
+              contentEditable={!saving && !resolvingRecovery}
+              onPaste={handlePaste}
+              onInput={(e) => {
+                prepareEditorBlocks(e.currentTarget);
+                setContent(e.currentTarget.innerHTML);
+                setIsSaved(false);
+              }}
+              style={{ fontSize: `${fontSize}px` }}
+              className={`editor-area min-h-[clamp(16rem,40vh,28rem)] w-full whitespace-pre-wrap bg-transparent text-stone-800 [overflow-wrap:anywhere] focus:outline-none dark:text-stone-200 ${fontClass} ${lineHeight === "normal" ? "leading-normal" : lineHeight === "loose" ? "leading-loose" : "leading-[1.7]"}`}
+            />
+          </div>
+
+          <div className="pt-4 border-t border-[#4b1d3f]/15 dark:border-[#2e1d3a] flex flex-wrap items-center justify-between text-xs text-stone-600 dark:text-stone-400 font-medium gap-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="flex items-center gap-1.5">
+                <FileText
+                  size={14}
+                  className="text-[#4b1d3f] dark:text-pink-300"
+                />{" "}
+                <strong>{wordCount}</strong> Palavras
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Type size={14} className="text-[#4b1d3f] dark:text-pink-300" />{" "}
+                <strong>{plainText.length}</strong> Caracteres
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-stone-600 dark:text-stone-400">
+              <Clock size={14} /> <span>~{readingTime} min de leitura</span>
+            </div>
           </div>
         </div>
-      )}
+
+        {isNewModalOpen && (
+          <BookDialog
+            defaultGenre="Fantasia"
+            onClose={() => setIsNewModalOpen(false)}
+            onSave={async (details) => {
+              const story = await createStory(details);
+              setProjects((previous) => [
+                ...previous,
+                { ...story, chapters: [], drafts: [] },
+              ]);
+              setSelectedProjectId(story.id);
+              setEditingItemId(null);
+              setEditingRevision(undefined);
+              setSelectedStatus(undefined);
+              setChapterConflict(false);
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

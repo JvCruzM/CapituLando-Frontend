@@ -1,6 +1,8 @@
 "use client";
 
-import Image from "next/image";
+import { ImageField } from "./ImageField";
+
+import { WorldRecordImage } from "./WorldRecordImage";
 
 import { useWorkspaceSection } from "./WorkspaceProvider";
 import React, { useState } from "react";
@@ -9,7 +11,6 @@ import {
   Plus,
   Search,
   MapPin,
-  Sparkles,
   BookMarked,
   Shield,
   Edit2,
@@ -68,7 +69,7 @@ export function UniverseNotes({
 
   const getIcon = (cat: string) => {
     if (cat === "Local") return <MapPin size={14} />;
-    if (cat === "Regra de Magia") return <Sparkles size={14} />;
+    if (cat === "Regra de Magia") return <BookMarked size={14} />;
     if (cat === "Lore / História") return <BookMarked size={14} />;
     if (cat === "Organização") return <Shield size={14} />;
     return <Globe size={14} />;
@@ -180,15 +181,8 @@ export function UniverseNotes({
             className="bg-white dark:bg-[#1a1321] border-2 border-[#4b1d3f]/20 dark:border-[#382b47] rounded-3xl overflow-hidden shadow-sm hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
           >
             {item.imageUrl ? (
-              <div className="h-44 w-full relative bg-stone-100 dark:bg-stone-800">
-                <Image
-                  src={item.imageUrl}
-                  alt={item.title}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 33vw"
-                  unoptimized
-                  className="object-cover group-hover:scale-105 transition-transform duration-300"
-                />
+              <div className="relative">
+                <WorldRecordImage src={item.imageUrl} alt={item.title} />
                 <span className="absolute top-3 left-3 text-[10px] font-bold uppercase tracking-wider bg-[#4b1d3f]/90 text-white px-2.5 py-1 rounded-lg flex items-center gap-1">
                   {getIcon(item.category)} {item.category}
                 </span>
@@ -254,16 +248,14 @@ export function UniverseNotes({
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#fcf8f2] dark:bg-[#18121e] border-2 border-[#4b1d3f]/30 dark:border-[#382b47] rounded-3xl overflow-hidden w-full max-w-2xl shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
             {viewingConcept.imageUrl && (
-              <div className="h-56 w-full relative">
-                <Image
+              <div className="relative shrink-0">
+                <WorldRecordImage
                   src={viewingConcept.imageUrl}
                   alt={viewingConcept.title}
-                  fill
-                  sizes="(max-width: 768px) 100vw, 672px"
-                  unoptimized
-                  className="object-cover"
+                  detail
                 />
                 <button
+                  aria-label="Fechar anotação"
                   onClick={() => setViewingConcept(null)}
                   className="absolute top-3 right-3 p-2 bg-black/50 text-white rounded-full"
                 >
@@ -389,23 +381,13 @@ export function UniverseNotes({
                   />
                 </div>
               </div>
-              <div>
-                <label
-                  htmlFor="universesection-field-4"
-                  className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
-                >
-                  URL da Imagem
-                </label>
-                <input
-                  id="universesection-field-4"
-                  type="url"
-                  value={formData.imageUrl}
-                  onChange={(e) =>
-                    setFormData({ ...formData, imageUrl: e.target.value })
-                  }
-                  className="w-full p-2.5 bg-white dark:bg-[#221a2b] border rounded-xl text-stone-800 dark:text-stone-100"
-                />
-              </div>
+              <ImageField
+                label="URL da Imagem"
+                value={formData.imageUrl}
+                onChange={(imageUrl) =>
+                  setFormData((previous) => ({ ...previous, imageUrl }))
+                }
+              />
               <div>
                 <label
                   htmlFor="universesection-field-5"

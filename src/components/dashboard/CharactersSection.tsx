@@ -1,5 +1,9 @@
 "use client";
 
+import { ImageField } from "./ImageField";
+import { WorldCatalog } from "./WorldCatalog";
+import { WorldDialog } from "./WorldDialog";
+
 import Image from "next/image";
 
 import React, { useState, useEffect, useRef } from "react";
@@ -25,16 +29,22 @@ import {
   Calendar,
   Ruler,
   Weight,
-  Sparkles,
+  Brain,
   Star,
   Paperclip,
   X,
   Heart,
   Users,
   BookOpen,
-  Image as ImageIcon,
-  Link as LinkIcon,
 } from "lucide-react";
+
+const characterRoles = [
+  "Protagonista",
+  "Antagonista",
+  "Mentor",
+  "Aliado",
+  "Secundário",
+] as const;
 
 interface Character {
   id: string;
@@ -42,7 +52,7 @@ interface Character {
   raceId?: string;
   raceName?: string;
   name: string;
-  role: "Protagonista" | "Aliado" | "Antagonista" | "Secundário";
+  role: (typeof characterRoles)[number];
   age: number;
   height: string;
   weight: string;
@@ -53,6 +63,9 @@ interface Character {
   imageFit?: "cover" | "contain";
   imagePosition?: string;
   appearance: string[];
+  personality: string;
+  motivation: string;
+  background: string;
   likes: string[];
   dislikes: string[];
   drinks: string[];
@@ -67,6 +80,7 @@ interface Relationship {
   character2Id: string;
   type: string;
   description: string;
+  level: number;
 }
 
 interface ProjectMinimal {
@@ -81,6 +95,20 @@ const splitValues = (value?: string | null) =>
         .map((item) => item.trim())
         .filter(Boolean)
     : [];
+
+const relationshipTypes = [
+  "Aliado",
+  "Rival",
+  "Mentor",
+  "Família",
+  "Par Romântico",
+  "Inimigo",
+];
+const narrativeFields = [
+  { key: "personality", label: "Personalidade" },
+  { key: "motivation", label: "Motivação" },
+  { key: "background", label: "História de vida" },
+] as const;
 
 const toCharacter = (record: CharacterRecord): Character => ({
   id: record.id,
@@ -99,6 +127,9 @@ const toCharacter = (record: CharacterRecord): Character => ({
   imageFit: record.imageFit || "cover",
   imagePosition: record.imagePosition || "center",
   appearance: splitValues(record.appearance),
+  personality: record.personality || "",
+  motivation: record.motivation || "",
+  background: record.background || "",
   likes: splitValues(record.likes),
   dislikes: splitValues(record.dislikes),
   drinks: splitValues(record.drinks),
@@ -106,84 +137,13 @@ const toCharacter = (record: CharacterRecord): Character => ({
   shortNote: record.notes || "",
 });
 
-const readAsDataUrl = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () =>
-      typeof reader.result === "string"
-        ? resolve(reader.result)
-        : reject(new Error("Não foi possível ler a imagem."));
-    reader.onerror = () => reject(new Error("Não foi possível ler a imagem."));
-    reader.readAsDataURL(blob);
-  });
-
-const optimizeCharacterImage = async (file: File) => {
-  if (file.type === "image/gif" || file.type === "image/svg+xml") {
-    return readAsDataUrl(file);
-  }
-
-  const loadImage = async () => {
-    if (typeof createImageBitmap === "function") {
-      try {
-        return await createImageBitmap(file);
-      } catch {}
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    try {
-      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const element = document.createElement("img");
-        element.onload = () => resolve(element);
-        element.onerror = () =>
-          reject(new Error("Não foi possível abrir a imagem."));
-        element.src = objectUrl;
-      });
-      return image;
-    } finally {
-      URL.revokeObjectURL(objectUrl);
-    }
-  };
-
-  try {
-    const image = await loadImage();
-    const maxDimension = 768;
-    const scale = Math.min(
-      1,
-      maxDimension / Math.max(image.width, image.height),
-    );
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Não foi possível processar a imagem.");
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    if ("close" in image && typeof image.close === "function") image.close();
-
-    const optimized = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/webp", 0.75),
-    );
-    if (!optimized) throw new Error("Não foi possível compactar a imagem.");
-    if (file.size > 256 * 1024 && optimized.size >= file.size) {
-      throw new Error(
-        "Esta imagem não pôde ser compactada. Tente outra imagem ou use um link.",
-      );
-    }
-    return readAsDataUrl(optimized);
-  } catch (error) {
-    if (error instanceof Error && error.message.includes("compactada"))
-      throw error;
-    throw new Error(
-      "Não foi possível processar a imagem. Tente outro arquivo ou use um link.",
-    );
-  }
-};
-
 export function CharactersSection() {
   const [activeTab, setActiveTab] = useState<"characters" | "relationships">(
     "characters",
   );
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("Todos");
+  const [linkedCharacterId, setLinkedCharacterId] = useState("");
 
   const [projects, setProjects] = useState<ProjectMinimal[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
@@ -223,6 +183,7 @@ export function CharactersSection() {
               character2Id: relationship.targetCharacterId,
               type: relationship.type,
               description: relationship.description || "",
+              level: relationship.level,
             })),
           );
         }
@@ -261,7 +222,6 @@ export function CharactersSection() {
   const [editingRelId, setEditingRelId] = useState<string | null>(null);
   const [isSavingCharacter, setIsSavingCharacter] = useState(false);
   const [isSavingRelationship, setIsSavingRelationship] = useState(false);
-  const [isProcessingImage, setIsProcessingImage] = useState(false);
   const characterSaveInFlight = useRef(false);
   const relationshipSaveInFlight = useRef(false);
 
@@ -279,6 +239,9 @@ export function CharactersSection() {
     imageFit: "cover" as "cover" | "contain",
     imagePosition: "center",
     appearance: "",
+    personality: "",
+    motivation: "",
+    background: "",
     likes: "",
     dislikes: "",
     drinks: "",
@@ -286,12 +249,12 @@ export function CharactersSection() {
     shortNote: "",
   };
   const [formData, setFormData] = useState(initialCharData);
-  const [imgInputType, setImgInputType] = useState<"link" | "file">("link");
   const [relFormData, setRelFormData] = useState({
     character1Id: "",
     character2Id: "",
     type: "",
     description: "",
+    level: 5,
   });
 
   const currentChars = characters.filter(
@@ -300,6 +263,16 @@ export function CharactersSection() {
   const currentRels = relationships.filter(
     (r) => (r.projectId || "1") === selectedProjectId,
   );
+  const linkedCharacter = currentChars.find(
+    (character) => character.id === linkedCharacterId,
+  );
+  const visibleRels = linkedCharacter
+    ? currentRels.filter(
+        (relationship) =>
+          relationship.character1Id === linkedCharacter.id ||
+          relationship.character2Id === linkedCharacter.id,
+      )
+    : currentRels;
 
   const handleOpenCharModal = (char?: Character) => {
     setError("");
@@ -324,32 +297,9 @@ export function CharactersSection() {
     setIsModalOpen(true);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsProcessingImage(true);
-    setError("");
-    try {
-      const imageUrl = await optimizeCharacterImage(file);
-      setFormData((previous) => ({ ...previous, imageUrl }));
-    } catch (imageError) {
-      setError(
-        imageError instanceof Error
-          ? imageError.message
-          : "Não foi possível processar a imagem.",
-      );
-    } finally {
-      setIsProcessingImage(false);
-    }
-  };
-
   const handleSaveChar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (characterSaveInFlight.current) return;
-    if (isProcessingImage) {
-      setError("Aguarde o processamento da imagem antes de salvar.");
-      return;
-    }
     if (!selectedProjectId) {
       setError(
         "Crie ou selecione uma história antes de adicionar personagens.",
@@ -383,6 +333,9 @@ export function CharactersSection() {
       imageFit: formData.imageFit,
       imagePosition: formData.imagePosition,
       appearance: splitArr(formData.appearance).join(", "),
+      personality: formData.personality.trim(),
+      motivation: formData.motivation.trim(),
+      background: formData.background.trim(),
       likes: splitArr(formData.likes).join(", "),
       dislikes: splitArr(formData.dislikes).join(", "),
       drinks: splitArr(formData.drinks).join(", "),
@@ -412,6 +365,9 @@ export function CharactersSection() {
         imageFit: input.imageFit,
         imagePosition: input.imagePosition,
         appearance: splitValues(input.appearance),
+        personality: input.personality,
+        motivation: input.motivation,
+        background: input.background,
         likes: splitValues(input.likes),
         dislikes: splitValues(input.dislikes),
         drinks: splitValues(input.drinks),
@@ -468,14 +424,18 @@ export function CharactersSection() {
         character2Id: rel.character2Id,
         type: rel.type,
         description: rel.description,
+        level: rel.level,
       });
     } else {
+      const sourceId = linkedCharacter?.id || currentChars[0]?.id || "";
       setEditingRelId(null);
       setRelFormData({
-        character1Id: currentChars[0]?.id || "",
-        character2Id: currentChars[1]?.id || currentChars[0]?.id || "",
+        character1Id: sourceId,
+        character2Id:
+          currentChars.find((character) => character.id !== sourceId)?.id || "",
         type: "",
         description: "",
+        level: 5,
       });
     }
     setIsRelModalOpen(true);
@@ -510,6 +470,7 @@ export function CharactersSection() {
       targetCharacterId: relFormData.character2Id,
       type: relFormData.type.trim(),
       description: relFormData.description,
+      level: relFormData.level,
     };
     try {
       const saved = editingRelId
@@ -526,6 +487,7 @@ export function CharactersSection() {
         character2Id: saved.targetCharacterId,
         type: saved.type,
         description: saved.description || "",
+        level: saved.level,
       };
       setRelationships((previous) =>
         editingRelId
@@ -575,13 +537,19 @@ export function CharactersSection() {
       <div className="flex flex-wrap justify-between items-center border-b border-[#4b1d3f]/20 dark:border-[#2e1d3a] pb-2 gap-2">
         <div className="flex gap-2">
           <button
-            onClick={() => setActiveTab("characters")}
+            onClick={() => {
+              setLinkedCharacterId("");
+              setActiveTab("characters");
+            }}
             className={`pb-1 px-2.5 font-bold text-xs flex items-center gap-1.5 border-b-2 transition-colors ${activeTab === "characters" ? "border-[#4b1d3f] dark:border-pink-300 text-[#4b1d3f] dark:text-pink-300" : "border-transparent text-stone-600 dark:text-stone-400"}`}
           >
             <Users size={14} /> Fichas ({currentChars.length})
           </button>
           <button
-            onClick={() => setActiveTab("relationships")}
+            onClick={() => {
+              setLinkedCharacterId("");
+              setActiveTab("relationships");
+            }}
             className={`pb-1 px-2.5 font-bold text-xs flex items-center gap-1.5 border-b-2 transition-colors ${activeTab === "relationships" ? "border-[#4b1d3f] dark:border-pink-300 text-[#4b1d3f] dark:text-pink-300" : "border-transparent text-stone-600 dark:text-stone-400"}`}
           >
             <Heart size={14} /> Relacionamentos ({currentRels.length})
@@ -591,7 +559,10 @@ export function CharactersSection() {
           <BookOpen size={14} className="text-[#4b1d3f] dark:text-pink-300" />
           <select
             value={selectedProjectId}
-            onChange={(e) => setSelectedProjectId(e.target.value)}
+            onChange={(e) => {
+              setLinkedCharacterId("");
+              setSelectedProjectId(e.target.value);
+            }}
             className="bg-transparent text-xs font-bold focus:outline-none cursor-pointer"
           >
             {projects.map((p) => (
@@ -630,13 +601,7 @@ export function CharactersSection() {
               />
             </div>
             <div className="flex flex-wrap gap-1">
-              {[
-                "Todos",
-                "Protagonista",
-                "Aliado",
-                "Antagonista",
-                "Secundário",
-              ].map((cat) => (
+              {["Todos", ...characterRoles].map((cat) => (
                 <button
                   key={cat}
                   onClick={() => setFilter(cat)}
@@ -755,7 +720,7 @@ export function CharactersSection() {
                           {char.zodiac || "-"}
                         </span>
                         <span className="col-span-2 pt-1 border-t border-stone-100 dark:border-[#382b47]">
-                          <Sparkles
+                          <Brain
                             size={11}
                             className="inline mr-1 text-[#4b1d3f] dark:text-pink-300"
                           />
@@ -807,6 +772,35 @@ export function CharactersSection() {
                     &ldquo;{char.motto}&rdquo;
                   </div>
                 )}
+                {narrativeFields.map(
+                  ({ key, label }) =>
+                    char[key] && (
+                      <p
+                        key={key}
+                        className="whitespace-pre-wrap break-words text-xs"
+                      >
+                        <strong>{label}</strong>
+                        <br />
+                        {char[key]}
+                      </p>
+                    ),
+                )}
+                {char.drinks.length > 0 && (
+                  <p className="break-words text-xs">
+                    <strong>Bebidas</strong> {char.drinks.join(", ")}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Vínculos de ${char.name}`}
+                  onClick={() => {
+                    setLinkedCharacterId(char.id);
+                    setActiveTab("relationships");
+                  }}
+                  className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-[#4b1d3f]/20 px-2.5 py-1.5 text-xs font-bold dark:border-[#382b47]"
+                >
+                  <Heart size={14} /> Vínculos
+                </button>
               </div>
             ))}
           </div>
@@ -816,9 +810,11 @@ export function CharactersSection() {
       {/* MAPA DE RELACIONAMENTOS */}
       {activeTab === "relationships" && (
         <div className="space-y-4">
-          <div className="bg-[#fcf8f2] dark:bg-[#1a1321] p-3 rounded-2xl border border-[#4b1d3f]/20 dark:border-[#382b47] flex justify-between items-center">
+          <div className="bg-[#fcf8f2] dark:bg-[#1a1321] p-3 rounded-2xl border border-[#4b1d3f]/20 dark:border-[#382b47] flex flex-wrap justify-between items-center gap-3">
             <h3 className="font-bold text-xs text-stone-900 dark:text-stone-100 font-serif">
-              Mapa de Relacionamentos
+              {linkedCharacter
+                ? `Vínculos de ${linkedCharacter.name}`
+                : "Mapa de Relacionamentos"}
             </h3>
             <button
               onClick={() => handleOpenRelModal()}
@@ -828,8 +824,13 @@ export function CharactersSection() {
               <Plus size={14} /> Adicionar Relacionamento
             </button>
           </div>
+          {visibleRels.length === 0 && (
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              Nenhum relacionamento cadastrado.
+            </p>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {currentRels.map((rel) => {
+            {visibleRels.map((rel) => {
               const c1 = currentChars.find((c) => c.id === rel.character1Id);
               const c2 = currentChars.find((c) => c.id === rel.character2Id);
               if (!c1 || !c2) return null;
@@ -840,12 +841,14 @@ export function CharactersSection() {
                 >
                   <div className="absolute top-2 right-2 flex gap-1 z-10">
                     <button
+                      aria-label={`Editar relacionamento ${rel.type}`}
                       onClick={() => handleOpenRelModal(rel)}
                       className="p-1 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
                     >
                       <Edit2 size={13} />
                     </button>
                     <button
+                      aria-label={`Excluir relacionamento ${rel.type}`}
                       onClick={() => handleDeleteRel(rel)}
                       className="p-1 text-red-600 dark:text-red-300 hover:text-red-700 dark:hover:text-red-200"
                     >
@@ -909,6 +912,9 @@ export function CharactersSection() {
                     </div>
                   </div>
 
+                  <p className="text-center text-xs text-stone-600 dark:text-stone-300">
+                    Nível {rel.level}/10
+                  </p>
                   {rel.description && (
                     <p className="text-[11px] text-stone-700 dark:text-stone-300 bg-white/80 dark:bg-[#221a2b] p-2 rounded-xl border border-stone-200 dark:border-[#382b47]">
                       {rel.description}
@@ -918,6 +924,14 @@ export function CharactersSection() {
               );
             })}
           </div>
+          {linkedCharacter && (
+            <WorldCatalog
+              key={linkedCharacter.id}
+              kind="character-organizations"
+              storyId={selectedProjectId}
+              characterId={linkedCharacter.id}
+            />
+          )}
         </div>
       )}
 
@@ -931,7 +945,7 @@ export function CharactersSection() {
               </h3>
               <button
                 type="button"
-                disabled={isSavingCharacter || isProcessingImage}
+                disabled={isSavingCharacter}
                 onClick={() => setIsModalOpen(false)}
               >
                 <X size={16} />
@@ -983,6 +997,7 @@ export function CharactersSection() {
                   className="p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-900 dark:text-stone-100"
                 />
                 <select
+                  aria-label="Papel na história"
                   value={formData.role}
                   onChange={(e) =>
                     setFormData({
@@ -992,13 +1007,11 @@ export function CharactersSection() {
                   }
                   className="p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-900 dark:text-stone-100"
                 >
-                  {["Protagonista", "Aliado", "Antagonista", "Secundário"].map(
-                    (r) => (
-                      <option key={r} value={r} className="dark:bg-[#221a2b]">
-                        {r}
-                      </option>
-                    ),
-                  )}
+                  {characterRoles.map((r) => (
+                    <option key={r} value={r} className="dark:bg-[#221a2b]">
+                      {r}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1054,65 +1067,14 @@ export function CharactersSection() {
               </div>
 
               <div className="space-y-1.5 p-3 bg-white/60 dark:bg-[#221a2b]/50 rounded-2xl border border-stone-300 dark:border-[#382b47]">
-                <div className="flex justify-between items-center">
-                  <span className="font-bold">Fotografia</span>
-                  <div className="flex gap-1 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => setImgInputType("link")}
-                      className={`px-2 py-0.5 rounded ${imgInputType === "link" ? "bg-[#4b1d3f] text-white" : ""}`}
-                    >
-                      <LinkIcon size={10} className="inline mr-0.5" />
-                      Link
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImgInputType("file")}
-                      className={`px-2 py-0.5 rounded ${imgInputType === "file" ? "bg-[#4b1d3f] text-white" : ""}`}
-                    >
-                      <ImageIcon size={10} className="inline mr-0.5" />
-                      Galeria
-                    </button>
-                  </div>
-                </div>
-                {imgInputType === "link" ? (
-                  <input
-                    key="character-image-url"
-                    type="url"
-                    placeholder={
-                      (formData.imageUrl ?? "").startsWith("data:")
-                        ? "Imagem anexada pela galeria"
-                        : "URL da imagem..."
-                    }
-                    value={
-                      (formData.imageUrl ?? "").startsWith("data:")
-                        ? ""
-                        : (formData.imageUrl ?? "")
-                    }
-                    onChange={(e) =>
-                      setFormData({ ...formData, imageUrl: e.target.value })
-                    }
-                    className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-900 dark:text-stone-100"
-                  />
-                ) : (
-                  <input
-                    key="character-image-file"
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    disabled={isProcessingImage || isSavingCharacter}
-                    className="w-full text-xs file:mr-2 file:py-1 file:px-2 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-[#4b1d3f] file:text-white file:cursor-pointer"
-                  />
-                )}
-                {isProcessingImage && (
-                  <p
-                    className="text-[10px] text-stone-600 dark:text-stone-400"
-                    aria-live="polite"
-                  >
-                    Preparando imagem para envio...
-                  </p>
-                )}
-
+                <ImageField
+                  label="URL da fotografia"
+                  value={formData.imageUrl || ""}
+                  onChange={(imageUrl) =>
+                    setFormData((previous) => ({ ...previous, imageUrl }))
+                  }
+                  frame="square"
+                />
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <select
                     value={formData.imageFit}
@@ -1182,6 +1144,30 @@ export function CharactersSection() {
                 }
                 className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-900 dark:text-stone-100"
               />
+              {narrativeFields.map(({ key, label }) => (
+                <label key={key} className="block space-y-1 font-semibold">
+                  {label}
+                  <textarea
+                    rows={2}
+                    value={formData[key]}
+                    onChange={(e) =>
+                      setFormData({ ...formData, [key]: e.target.value })
+                    }
+                    className="w-full rounded-xl border border-stone-300 bg-white p-2.5 font-normal dark:border-[#382b47] dark:bg-[#221a2b]"
+                  />
+                </label>
+              ))}
+              <label className="block space-y-1 font-semibold">
+                Bebidas
+                <input
+                  value={formData.drinks}
+                  onChange={(e) =>
+                    setFormData({ ...formData, drinks: e.target.value })
+                  }
+                  placeholder="Separe por vírgulas"
+                  className="w-full rounded-xl border border-stone-300 bg-white p-2.5 font-normal dark:border-[#382b47] dark:bg-[#221a2b]"
+                />
+              </label>
               <textarea
                 placeholder="Nota Rápida"
                 rows={2}
@@ -1195,7 +1181,7 @@ export function CharactersSection() {
               <div className="flex justify-end gap-2 pt-3 border-t border-[#4b1d3f]/20 dark:border-[#382b47]">
                 <button
                   type="button"
-                  disabled={isSavingCharacter || isProcessingImage}
+                  disabled={isSavingCharacter}
                   onClick={() => setIsModalOpen(false)}
                   className="px-4 py-2 bg-stone-200 dark:bg-stone-800 rounded-xl font-semibold"
                 >
@@ -1203,14 +1189,10 @@ export function CharactersSection() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingCharacter || isProcessingImage}
+                  disabled={isSavingCharacter}
                   className="px-4 py-2 bg-[#4b1d3f] dark:bg-pink-800 text-white rounded-xl font-bold"
                 >
-                  {isProcessingImage
-                    ? "Preparando imagem..."
-                    : isSavingCharacter
-                      ? "Salvando..."
-                      : "Guardar"}
+                  {isSavingCharacter ? "Salvando..." : "Guardar"}
                 </button>
               </div>
             </form>
@@ -1220,104 +1202,156 @@ export function CharactersSection() {
 
       {/* MODAL RELACIONAMENTO */}
       {isRelModalOpen && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-[#fcf8f2] dark:bg-[#1a1321] border border-[#4b1d3f]/30 dark:border-[#382b47] rounded-3xl p-5 w-full max-w-sm space-y-3 text-xs text-stone-900 dark:text-stone-100 shadow-2xl">
-            <div className="flex justify-between items-center border-b border-[#4b1d3f]/20 dark:border-[#382b47] pb-3">
-              <h3 className="font-bold">
-                {editingRelId ? "Editar Relacionamento" : "Novo Relacionamento"}
-              </h3>
+        <WorldDialog
+          title={editingRelId ? "Editar Relacionamento" : "Novo Relacionamento"}
+          busy={isSavingRelationship}
+          onClose={() => setIsRelModalOpen(false)}
+        >
+          {error && (
+            <p
+              role="alert"
+              aria-live="polite"
+              className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800"
+            >
+              {error}
+            </p>
+          )}
+          <form onSubmit={handleSaveRel} className="mt-3 space-y-3 text-xs">
+            <select
+              aria-label="Personagem de origem"
+              value={relFormData.character1Id}
+              disabled={
+                isSavingRelationship ||
+                linkedCharacter?.id === relFormData.character1Id
+              }
+              onChange={(e) => {
+                const sourceId = e.target.value;
+                setRelFormData({
+                  ...relFormData,
+                  character1Id: sourceId,
+                  character2Id:
+                    sourceId === relFormData.character2Id
+                      ? relFormData.character1Id
+                      : relFormData.character2Id,
+                });
+              }}
+              className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
+            >
+              {currentChars
+                .filter(
+                  (c) => !linkedCharacter || c.id !== relFormData.character2Id,
+                )
+                .map((c) => (
+                  <option key={c.id} value={c.id} className="dark:bg-[#221a2b]">
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+            <select
+              aria-label="Personagem de destino"
+              value={relFormData.character2Id}
+              disabled={
+                isSavingRelationship ||
+                linkedCharacter?.id === relFormData.character2Id
+              }
+              onChange={(e) =>
+                setRelFormData({
+                  ...relFormData,
+                  character2Id: e.target.value,
+                })
+              }
+              className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
+            >
+              {currentChars
+                .filter((c) => c.id !== relFormData.character1Id)
+                .map((c) => (
+                  <option key={c.id} value={c.id} className="dark:bg-[#221a2b]">
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+            <div
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-label="Tipos de vínculo"
+            >
+              {relationshipTypes.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  aria-pressed={relFormData.type === type}
+                  onClick={() => setRelFormData({ ...relFormData, type })}
+                  className="rounded-lg border border-[#4b1d3f]/20 px-2.5 py-1.5 font-semibold aria-pressed:bg-[#4b1d3f] aria-pressed:text-white dark:border-[#382b47] dark:aria-pressed:bg-pink-800"
+                >
+                  {type}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              placeholder="Tipo de Ligação"
+              aria-label="Tipo de Ligação"
+              required
+              maxLength={80}
+              value={relFormData.type}
+              onChange={(e) =>
+                setRelFormData({ ...relFormData, type: e.target.value })
+              }
+              className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
+            />
+            <label className="block space-y-1 font-semibold">
+              Nível do vínculo
+              <select
+                value={relFormData.level}
+                onChange={(e) =>
+                  setRelFormData({
+                    ...relFormData,
+                    level: Number(e.target.value),
+                  })
+                }
+                className="block rounded-xl border border-stone-300 bg-white p-2.5 font-normal dark:border-[#382b47] dark:bg-[#221a2b]"
+              >
+                {Array.from({ length: 10 }, (_, index) => index + 1).map(
+                  (level) => (
+                    <option key={level} value={level}>
+                      {level}/10
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <textarea
+              placeholder="Descrição"
+              aria-label="Descrição"
+              rows={2}
+              value={relFormData.description}
+              onChange={(e) =>
+                setRelFormData({
+                  ...relFormData,
+                  description: e.target.value,
+                })
+              }
+              className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
+            />
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#4b1d3f]/20 dark:border-[#382b47]">
               <button
                 type="button"
                 disabled={isSavingRelationship}
                 onClick={() => setIsRelModalOpen(false)}
+                className="px-4 py-2 bg-stone-200 dark:bg-stone-800 rounded-xl font-semibold"
               >
-                <X size={16} />
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingRelationship}
+                className="px-4 py-2 bg-[#4b1d3f] dark:bg-pink-800 text-white rounded-xl font-bold"
+              >
+                {isSavingRelationship ? "Salvando..." : "Guardar"}
               </button>
             </div>
-            {error && (
-              <p
-                role="alert"
-                aria-live="polite"
-                className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800"
-              >
-                {error}
-              </p>
-            )}
-            <form onSubmit={handleSaveRel} className="space-y-2.5">
-              <select
-                value={relFormData.character1Id}
-                onChange={(e) =>
-                  setRelFormData({
-                    ...relFormData,
-                    character1Id: e.target.value,
-                  })
-                }
-                className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
-              >
-                {currentChars.map((c) => (
-                  <option key={c.id} value={c.id} className="dark:bg-[#221a2b]">
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={relFormData.character2Id}
-                onChange={(e) =>
-                  setRelFormData({
-                    ...relFormData,
-                    character2Id: e.target.value,
-                  })
-                }
-                className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
-              >
-                {currentChars.map((c) => (
-                  <option key={c.id} value={c.id} className="dark:bg-[#221a2b]">
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                placeholder="Tipo de Ligação"
-                required
-                value={relFormData.type}
-                onChange={(e) =>
-                  setRelFormData({ ...relFormData, type: e.target.value })
-                }
-                className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
-              />
-              <textarea
-                placeholder="Descrição"
-                rows={2}
-                value={relFormData.description}
-                onChange={(e) =>
-                  setRelFormData({
-                    ...relFormData,
-                    description: e.target.value,
-                  })
-                }
-                className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl"
-              />
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#4b1d3f]/20 dark:border-[#382b47]">
-                <button
-                  type="button"
-                  disabled={isSavingRelationship}
-                  onClick={() => setIsRelModalOpen(false)}
-                  className="px-4 py-2 bg-stone-200 dark:bg-stone-800 rounded-xl font-semibold"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingRelationship}
-                  className="px-4 py-2 bg-[#4b1d3f] dark:bg-pink-800 text-white rounded-xl font-bold"
-                >
-                  {isSavingRelationship ? "Salvando..." : "Guardar"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </WorldDialog>
       )}
     </div>
   );

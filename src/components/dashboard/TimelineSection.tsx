@@ -23,6 +23,8 @@ interface TimelineEvent {
   title: string;
   characters: string;
   description: string;
+  location?: string;
+  order?: number;
 }
 
 interface ProjectMinimal {
@@ -54,19 +56,22 @@ export function TimelineSection() {
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
   const initialForm = {
-    yearOrDate: "Ano 1050",
+    yearOrDate: "",
     title: "",
     characters: "",
     description: "",
+    location: "",
+    order: 1,
   };
   const [formData, setFormData] = useState(initialForm);
 
-  const projectEvents = events.filter(
-    (e) => (e.projectId || "1") === selectedProjectId,
-  );
+  const projectEvents = events
+    .filter((event) => event.projectId === selectedProjectId)
+    .map((event, index) => ({ ...event, order: event.order ?? index }))
+    .sort((a, b) => a.order - b.order);
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
 
-  const handleOpenModal = (event?: TimelineEvent) => {
+  const handleOpenModal = (event?: (typeof projectEvents)[number]) => {
     if (event) {
       setEditingEventId(event.id);
       setFormData({
@@ -74,10 +79,15 @@ export function TimelineSection() {
         title: event.title,
         characters: event.characters,
         description: event.description,
+        location: event.location || "",
+        order: event.order,
       });
     } else {
       setEditingEventId(null);
-      setFormData(initialForm);
+      setFormData({
+        ...initialForm,
+        order: (projectEvents.at(-1)?.order ?? 0) + 1,
+      });
     }
     setIsModalOpen(true);
   };
@@ -91,15 +101,19 @@ export function TimelineSection() {
     const newEvent: TimelineEvent = {
       id: editingEventId || crypto.randomUUID(),
       projectId: selectedProjectId,
-      yearOrDate: formData.yearOrDate || "Sem data",
-      title: formData.title || "Evento sem título",
-      characters: formData.characters || "Geral",
-      description: formData.description || "",
+      yearOrDate: formData.yearOrDate.trim() || "Data não registrada",
+      title: formData.title.trim(),
+      characters: formData.characters.trim(),
+      description: formData.description.trim(),
+      location: formData.location.trim(),
+      order: formData.order,
     };
     setEvents((prev) =>
       editingEventId
-        ? prev.map((item) => (item.id === editingEventId ? newEvent : item))
-        : [newEvent, ...prev],
+        ? prev.map((item) =>
+            item.id === editingEventId ? { ...item, ...newEvent } : item,
+          )
+        : [...prev, newEvent],
     );
     setIsModalOpen(false);
   };
@@ -226,6 +240,11 @@ export function TimelineSection() {
                     </div>
                   </div>
 
+                  {event.location && (
+                    <p className="text-xs">
+                      <strong>Local</strong> {event.location}
+                    </p>
+                  )}
                   {event.characters && (
                     <div className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
                       <User
@@ -287,7 +306,6 @@ export function TimelineSection() {
                       <input
                         id="timelinesection-field-1"
                         type="text"
-                        required
                         value={formData.yearOrDate}
                         onChange={(e) =>
                           setFormData({
@@ -309,6 +327,7 @@ export function TimelineSection() {
                         id="timelinesection-field-2"
                         type="text"
                         required
+                        maxLength={200}
                         value={formData.title}
                         onChange={(e) =>
                           setFormData({ ...formData, title: e.target.value })
@@ -318,6 +337,36 @@ export function TimelineSection() {
                     </div>
                   </div>
 
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1 font-bold">
+                      Local
+                      <input
+                        value={formData.location}
+                        onChange={(e) =>
+                          setFormData({ ...formData, location: e.target.value })
+                        }
+                        className="w-full rounded-xl border border-stone-300 bg-white p-2.5 font-normal dark:border-[#382b47] dark:bg-[#221a2b]"
+                      />
+                    </label>
+                    <label className="block space-y-1 font-bold">
+                      Posição na sequência
+                      <input
+                        type="number"
+                        required
+                        step={1}
+                        value={
+                          Number.isFinite(formData.order) ? formData.order : ""
+                        }
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            order: e.currentTarget.valueAsNumber,
+                          })
+                        }
+                        className="w-full rounded-xl border border-stone-300 bg-white p-2.5 font-normal dark:border-[#382b47] dark:bg-[#221a2b]"
+                      />
+                    </label>
+                  </div>
                   <div>
                     <label
                       htmlFor="timelinesection-field-3"
@@ -347,7 +396,6 @@ export function TimelineSection() {
                     <textarea
                       id="timelinesection-field-4"
                       rows={4}
-                      required
                       value={formData.description}
                       onChange={(e) =>
                         setFormData({

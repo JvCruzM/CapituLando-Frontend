@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import Image from "next/image";
+import { useState } from "react";
 import { useAuthenticatedUser } from "@/components/auth/AuthGuard";
 import { useWorkspaceSection } from "./WorkspaceProvider";
 import { useRouter } from "next/navigation";
@@ -13,7 +14,6 @@ import {
   Feather,
   Target,
   Lightbulb,
-  Sparkles,
   User,
   Settings,
   LogOut,
@@ -31,7 +31,13 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const user = useAuthenticatedUser()!;
-  const [profile] = useWorkspaceSection<{ name?: string }>("profile", {});
+  const [profile] = useWorkspaceSection<{ name?: string; avatarUrl?: string }>(
+    "profile",
+    {},
+  );
+  const [failedAvatar, setFailedAvatar] = useState("");
+  const avatar = profile.avatarUrl;
+  const showAvatar = avatar && avatar !== failedAvatar;
   const currentProfileName = profile.name || user.displayName || user.username;
 
   const handleLogout = () => {
@@ -62,17 +68,26 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
   return (
     <aside className="w-full md:w-64 bg-[#4b1d3f] dark:bg-[#1a1321] text-stone-100 flex flex-col justify-between p-4 md:min-h-screen border-b md:border-b-0 md:border-r border-[#38142f] dark:border-[#382b47] shadow-lg font-sans transition-colors duration-300 shrink-0">
       <div className="space-y-6">
-        <div className="bg-[#38142f]/80 dark:bg-[#221a2b] p-4 rounded-2xl border border-[#f3ccde]/20 text-center space-y-1 shadow-inner">
-          <div className="flex items-center justify-center gap-2 text-[#f3ccde] dark:text-pink-300">
-            <Sparkles size={18} />
-            <span className="text-[10px] font-bold tracking-widest uppercase opacity-90">
-              ESCRITÓRIO LITERÁRIO
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold font-serif text-white tracking-wide">
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab("painel");
+            setMenuOpen(false);
+          }}
+          aria-label="CapituLando — Painel Principal"
+          className="flex w-full items-center gap-3 rounded-2xl border border-[#f3ccde]/20 bg-[#38142f]/80 p-3 text-left dark:bg-[#221a2b]"
+        >
+          <Image
+            src="/brand/capitulando-logo.png"
+            alt=""
+            width={48}
+            height={48}
+            className="h-12 w-12 shrink-0 object-contain"
+          />
+          <span className="font-serif text-xl font-bold text-white">
             CapituLando
-          </h1>
-        </div>
+          </span>
+        </button>
 
         <button
           type="button"
@@ -125,48 +140,38 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
       <div
         className={`${menuOpen ? "block mt-4" : "hidden"} md:block space-y-2`}
       >
-        <div
+        <button
+          type="button"
           onClick={() => {
             setActiveTab("perfil");
             setMenuOpen(false);
           }}
-          className={`p-3.5 rounded-2xl border flex items-center gap-3 shadow-sm cursor-pointer transition-all duration-200 ${
+          aria-label="Ver Perfil do Autor"
+          className={`w-full rounded-2xl border p-3.5 text-left shadow-sm transition-colors flex items-center gap-3 ${
             activeTab === "perfil"
               ? "bg-[#fcf8f2] text-[#4b1d3f] border-white dark:bg-pink-800 dark:text-white"
-              : "bg-[#38142f]/90 hover:bg-[#38142f] dark:bg-[#221a2b] dark:hover:bg-[#2a2035] border-[#f3ccde]/20"
+              : "bg-[#38142f]/90 hover:bg-[#38142f] dark:bg-[#221a2b] dark:hover:bg-[#2a2035] border-[#f3ccde]/20 text-white"
           }`}
-          title="Ver Perfil do Autor"
         >
-          <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold font-serif text-lg shrink-0 border ${
-              activeTab === "perfil"
-                ? "bg-[#4b1d3f] text-white border-[#4b1d3f] dark:bg-white dark:text-pink-900"
-                : "bg-[#f3ccde] text-[#4b1d3f] border-[#f3ccde]/40 dark:bg-pink-900 dark:text-pink-100"
-            }`}
-          >
-            {currentProfileName.charAt(0).toUpperCase()}
-          </div>
-          <div className="overflow-hidden text-xs space-y-0.5">
-            <h4
-              className={`font-bold truncate font-serif ${
-                activeTab === "perfil"
-                  ? "text-[#4b1d3f] dark:text-white"
-                  : "text-white"
-              }`}
-            >
-              {currentProfileName}
-            </h4>
-            <p
-              className={`text-[10px] italic truncate ${
-                activeTab === "perfil"
-                  ? "text-[#4b1d3f]/80 dark:text-pink-100"
-                  : "text-pink-200/80 dark:text-stone-400"
-              }`}
-            >
-              Conta Ativa
-            </p>
-          </div>
-        </div>
+          <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#4b1d3f]/20 bg-[#f3ccde] font-serif text-lg font-bold text-[#4b1d3f] dark:border-[#382b47]">
+            {showAvatar ? (
+              <Image
+                src={avatar}
+                alt={`Foto de ${currentProfileName}`}
+                fill
+                unoptimized
+                sizes="40px"
+                className="object-cover"
+                onError={() => setFailedAvatar(avatar)}
+              />
+            ) : (
+              currentProfileName.charAt(0).toUpperCase()
+            )}
+          </span>
+          <span className="truncate font-serif text-sm font-bold">
+            {currentProfileName}
+          </span>
+        </button>
 
         <button
           onClick={handleLogout}

@@ -28,6 +28,22 @@ export interface WritingProject extends Story {
   drafts: Chapter[];
 }
 
+export const storyStatusLabels: Record<Story["status"], string> = {
+  DRAFT: "Rascunho",
+  IN_PROGRESS: "Em andamento",
+  COMPLETED: "Concluída",
+};
+
+export const chapterStatusLabels: Record<Chapter["status"], string> = {
+  DRAFT: "Rascunho",
+  IN_REVIEW: "Em revisão",
+  PUBLISHED: "Publicado",
+  ARCHIVED: "Arquivado",
+};
+
+export type BookDetails = Pick<Story, "title" | "genre" | "description"> &
+  Partial<Pick<Story, "status" | "coverImage">>;
+
 export function loadStories() {
   return apiRequest<Story[]>("/stories");
 }
@@ -52,12 +68,14 @@ export async function loadWritingProjects(): Promise<WritingProject[]> {
   );
 }
 
-export function createStory(
-  input: Pick<Story, "title" | "genre" | "description">,
-) {
+export function createStory(input: BookDetails) {
   return apiRequest<Story>("/stories", {
     method: "POST",
-    body: JSON.stringify({ ...input, status: "DRAFT", progressPercentage: 0 }),
+    body: JSON.stringify({
+      ...input,
+      status: input.status ?? "DRAFT",
+      progressPercentage: 0,
+    }),
   });
 }
 

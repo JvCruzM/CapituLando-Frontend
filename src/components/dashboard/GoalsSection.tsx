@@ -1,7 +1,8 @@
 "use client";
 
 import { useWorkspaceSection } from "./WorkspaceProvider";
-import React, { useState } from "react";
+import { loadStories, type Story } from "@/lib/writing-api";
+import React, { useEffect, useState } from "react";
 import {
   Target,
   Plus,
@@ -20,7 +21,26 @@ interface Goal {
   target: number;
   unit: string;
   completed: boolean;
+  projectId?: string | null;
 }
+
+const goalUnits = [
+  "palavras",
+  "caracteres",
+  "capítulos",
+  "páginas",
+  "cenas",
+  "minutos",
+  "horas",
+  "itens",
+];
+const initialForm = {
+  title: "",
+  current: 0,
+  target: 500,
+  unit: "palavras",
+  projectId: "",
+};
 
 export function GoalsSection() {
   const [settings] = useWorkspaceSection<{ goalAlerts?: boolean }>(
@@ -33,8 +53,23 @@ export function GoalsSection() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const initialForm = { title: "", current: 0, target: 10, unit: "capítulos" };
   const [formData, setFormData] = useState(initialForm);
+  const [stories, setStories] = useState<Story[]>([]);
+  const [storiesError, setStoriesError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void loadStories()
+      .then((items) => {
+        if (active) setStories(items);
+      })
+      .catch(() => {
+        if (active) setStoriesError("Não foi possível carregar os livros.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleOpenModal = (goal?: Goal) => {
     if (goal) {
@@ -44,6 +79,7 @@ export function GoalsSection() {
         current: goal.current,
         target: goal.target,
         unit: goal.unit,
+        projectId: goal.projectId ?? "",
       });
     } else {
       setEditingId(null);
@@ -54,24 +90,30 @@ export function GoalsSection() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const current = Number(formData.current) || 0;
-    const target = Number(formData.target) || 1;
+    const { current, target } = formData;
+    const title = formData.title.trim();
+    if (!title) return;
     const completed = current >= target;
 
     const newGoal: Goal = {
-      id: editingId || Date.now().toString(),
-      title: formData.title || "Nova Meta",
+      id: editingId || crypto.randomUUID(),
+      title,
       current,
       target,
       unit: formData.unit || "itens",
       completed,
+      projectId: formData.projectId || null,
     };
 
-    if (completed && settings.goalAlerts !== false)
+    if (
+      completed &&
+      !goals.find((goal) => goal.id === editingId)?.completed &&
+      settings.goalAlerts !== false
+    )
       setNotice("Parabéns! Meta concluída.");
     setGoals((prev) =>
       editingId
-        ? prev.map((g) => (g.id === editingId ? newGoal : g))
+        ? prev.map((g) => (g.id === editingId ? { ...g, ...newGoal } : g))
         : [...prev, newGoal],
     );
     setIsModalOpen(false);
@@ -152,19 +194,23 @@ export function GoalsSection() {
                 <div className="flex items-center gap-3">
                   <button
                     onClick={() => handleToggle(goal.id)}
-                    className="text-[#4b1d3f] dark:text-pink-300 hover:scale-110 transition-transform"
+                    aria-label={
+                      (goal.completed ? "Reabrir " : "Concluir ") + goal.title
+                    }
+                    className="flex items-center gap-1.5 rounded-lg border border-[#4b1d3f]/20 px-2 py-1.5 text-xs font-semibold text-[#4b1d3f] dark:border-[#382b47] dark:text-pink-300"
                   >
                     {goal.completed ? (
                       <CheckCircle2
-                        size={24}
+                        size={16}
                         className="text-emerald-600 dark:text-emerald-400 fill-emerald-100 dark:fill-emerald-950"
                       />
                     ) : (
                       <Circle
-                        size={24}
+                        size={16}
                         className="text-stone-400 dark:text-stone-500"
                       />
                     )}
+                    {goal.completed ? "Reabrir" : "Concluir"}
                   </button>
                   <div>
                     <h3
@@ -176,16 +222,25 @@ export function GoalsSection() {
                       Progresso: {goal.current} / {goal.target} {goal.unit} (
                       {pct}%)
                     </span>
+                    <p className="text-xs text-stone-600 dark:text-stone-400">
+                      {stories.find((story) => story.id === goal.projectId)
+                        ?.title ??
+                        (goal.projectId
+                          ? "Livro vinculado"
+                          : "Sem história vinculada")}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
+                    aria-label={"Editar " + goal.title}
                     onClick={() => handleOpenModal(goal)}
                     className="p-1.5 text-stone-600 dark:text-stone-400 hover:text-[#4b1d3f] dark:hover:text-pink-300 rounded-lg transition-colors"
                   >
                     <Edit2 size={15} />
                   </button>
                   <button
+                    aria-label={"Excluir " + goal.title}
                     onClick={() => handleDelete(goal.id)}
                     className="p-1.5 text-red-600 dark:text-red-300 hover:text-red-700 dark:hover:text-red-200 rounded-lg transition-colors"
                   >
@@ -225,6 +280,7 @@ export function GoalsSection() {
                 {editingId ? "Editar Meta" : "Nova Meta / Desafio"}
               </h3>
               <button
+                aria-label="Fechar"
                 onClick={() => setIsModalOpen(false)}
                 className="text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
               >
@@ -243,6 +299,7 @@ export function GoalsSection() {
                   id="goalssection-field-1"
                   type="text"
                   required
+                  maxLength={180}
                   placeholder="Ex: Escrever o Primeiro Capítulo"
                   value={formData.title}
                   onChange={(e) =>
@@ -257,12 +314,14 @@ export function GoalsSection() {
                     htmlFor="goalssection-field-2"
                     className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
                   >
-                    Valor Atual
+                    Progresso atual
                   </label>
                   <input
                     id="goalssection-field-2"
                     type="number"
                     min="0"
+                    max="2147483647"
+                    step="1"
                     value={formData.current}
                     onChange={(e) =>
                       setFormData({
@@ -278,12 +337,14 @@ export function GoalsSection() {
                     htmlFor="goalssection-field-3"
                     className="block font-bold text-stone-700 dark:text-stone-300 mb-1"
                   >
-                    Valor Alvo
+                    Objetivo
                   </label>
                   <input
                     id="goalssection-field-3"
                     type="number"
                     min="1"
+                    max="2147483647"
+                    step="1"
                     required
                     value={formData.target}
                     onChange={(e) =>
@@ -303,16 +364,53 @@ export function GoalsSection() {
                 >
                   Unidade
                 </label>
-                <input
+                <select
                   id="goalssection-field-4"
-                  type="text"
-                  placeholder="Ex: capítulos, palavras"
                   value={formData.unit}
                   onChange={(e) =>
                     setFormData({ ...formData, unit: e.target.value })
                   }
                   className="w-full p-2.5 bg-white dark:bg-[#221a2b] border border-stone-300 dark:border-[#382b47] rounded-xl text-stone-800 dark:text-stone-100 focus:outline-none"
-                />
+                >
+                  {[...new Set([...goalUnits, formData.unit])].map((unit) => (
+                    <option key={unit} value={unit}>
+                      {unit.charAt(0).toUpperCase() + unit.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="goal-story" className="mb-1 block font-bold">
+                  História vinculada à meta
+                </label>
+                <select
+                  id="goal-story"
+                  value={formData.projectId}
+                  onChange={(e) =>
+                    setFormData({ ...formData, projectId: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-stone-300 bg-white p-2.5 dark:border-[#382b47] dark:bg-[#221a2b]"
+                >
+                  <option value="">Sem história vinculada</option>
+                  {formData.projectId &&
+                    !stories.some(
+                      (story) => story.id === formData.projectId,
+                    ) && (
+                      <option value={formData.projectId}>
+                        Livro vinculado
+                      </option>
+                    )}
+                  {stories.map((story) => (
+                    <option key={story.id} value={story.id}>
+                      {story.title}
+                    </option>
+                  ))}
+                </select>
+                {storiesError && (
+                  <p className="mt-1 text-red-700 dark:text-red-300">
+                    {storiesError}
+                  </p>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-[#4b1d3f]/20 dark:border-[#382b47]">
                 <button
